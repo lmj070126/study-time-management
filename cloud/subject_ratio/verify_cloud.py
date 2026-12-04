@@ -54,6 +54,13 @@ def invoke_http(url: str, payload: dict, timeout: float = 10.0):
 
 
 def invoke_sdk(urn: str, payload: dict, region: str, project_id: str):
+    """同步调用云端函数。
+
+    FunctionGraph 同步调用时，函数输出本身就是响应体，SDK 会把它往
+    InvokeFunctionResponse 模型里塞，字段名对不上的部分只能从
+    raw_content 里取，所以这里统一读 raw_content 再解析。
+    函数返回体用 state 而不是 status，原因见 index.py 的说明。
+    """
     from huaweicloudsdkcore.auth.credentials import BasicCredentials
     from huaweicloudsdkfunctiongraph.v2 import FunctionGraphClient, InvokeFunctionRequest
     from huaweicloudsdkfunctiongraph.v2.region.functiongraph_region import FunctionGraphRegion
@@ -62,8 +69,11 @@ def invoke_sdk(urn: str, payload: dict, region: str, project_id: str):
         os.environ["HW_AK"], os.environ["HW_SK"], project_id)
     client = FunctionGraphClient.new_builder().with_credentials(credentials) \
         .with_region(FunctionGraphRegion.value_of(region)).build()
-    return client.invoke_function(
+
+    response = client.invoke_function(
         InvokeFunctionRequest(function_urn=urn, body=payload))
+    raw = response.raw_content
+    return json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
 
 
 def local_expectation(records):
@@ -122,16 +132,14 @@ def main() -> int:
         if args.stub:
             cloud = invoke_http(args.url, payload)
         else:
-            response = invoke_sdk(urn, payload, args.region, args.project_id)
-            cloud = json.loads(response.result) if isinstance(response.result, str) \
-                else json.loads(response.result.decode("utf-8"))
+            cloud = invoke_sdk(urn, payload, args.region, args.project_id)
         elapsed = (time.perf_counter() - started) * 1000
         latentcies.append(elapsed)
 
         expected = local_expectation(records)
         problems = compare(name, cloud, expected)
-        if cloud.get("status") != "ok":
-            problems.append(f"status={cloud.get('status')}")
+        if cloud.get("state") != "ok":
+            problems.append(f"state={cloud.get('state')}")
 
         state = "PASS" if not problems else "FAIL"
         summary = ", ".join(f"{i['subject_name']} {i['minutes']}分钟 {i['ratio']}%"

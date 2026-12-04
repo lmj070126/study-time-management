@@ -17,7 +17,7 @@ HTTP POST，请求体 JSON：
 
 ```json
 {
-  "status": "ok",
+  "state": "ok",
   "student_id": 12,
   "total_minutes": 51,
   "subjects": [
@@ -33,7 +33,11 @@ HTTP POST，请求体 JSON：
 - 无有效记录时 `total_minutes = 0`、`subjects = []`，绝不返回 `NaN`；
 - `minutes <= 0` 的明细直接丢弃，不做猜测式修正；
 - 占比保留两位小数，按分钟降序、科目名升序排列；
-- 返回体缺少 `status: ok` 或 `subjects` 即视为契约不符，按不可用处理。
+- 返回体缺少 `state: ok` 或 `subjects` 即视为契约不符，按不可用处理。
+
+字段名用 `state` 而不是 `status`：FunctionGraph 同步调用时函数输出即响应体，
+华为云 SDK 的 `InvokeFunctionResponse.status` 是 int 型调用状态码，
+重名会让 SDK 反序列化抛 `ValueError`。
 
 ### 鉴权与超时
 

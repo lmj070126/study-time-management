@@ -61,7 +61,7 @@ class SubjectTotalsTest(unittest.TestCase):
             for i in local
         ]
         cloud = cloud_function.handler({"student_id": 7, "records": payload}, None)
-        self.assertEqual(cloud["status"], "ok")
+        self.assertEqual(cloud["state"], "ok")
         self.assertEqual(cloud["total_minutes"], sum(i["minutes"] for i in local))
         self.assertEqual(cloud["subjects"], local)
 

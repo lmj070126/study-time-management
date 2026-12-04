@@ -13,13 +13,17 @@
 
 出参:
     {
-      "status": "ok",
+      "state": "ok",
       "student_id": 12,
       "total_minutes": 50,
       "subjects": [
         {"subject_id": 1, "subject_name": "数学", "minutes": 50, "ratio": 100.0}
       ]
     }
+
+注意：不要用 status 作为字段名。FunctionGraph 同步调用时函数输出就是响应体，
+而华为云 SDK 的 InvokeFunctionResponse 把 status 定义成 int（调用状态码），
+两者撞名会让 SDK 反序列化直接抛 ValueError。
 
 规则（与第 2 周验收口径一致）：
 - 分母是全部科目分钟之和，不是单科最大值；
@@ -59,7 +63,7 @@ def handler(event, context):
     subjects.sort(key=lambda item: (-item["minutes"], item["subject_name"]))
 
     return {
-        "status": "ok",
+        "state": "ok",
         "student_id": student_id,
         "total_minutes": total,
         "subjects": subjects,

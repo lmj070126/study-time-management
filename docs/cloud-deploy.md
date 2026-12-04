@@ -102,17 +102,50 @@ dry-run 做两件事：把 `index.py` 打成 zip（`index.py` 必须在压缩包
 ```
 
 第一轮 48 ms 是冷启动（首次建立连接），中位 16 ms 才是稳态。
-真实云端第一次调用会明显更慢（第 1 周 hello 探针的 SDK 往返是 1914 ms），
-属于正常现象，不要当成函数写错了。
+
+真实云端实测（2026-12-04，`verify_cloud.py --runs 3`，已部署函数）：
+
+```
+[PASS] 两段数学 25+25: 总 50 分钟 | 数学 50分钟 100.0% | 334 ms
+[PASS] 数学60 + 英语40: 总 100 分钟 | 数学 60分钟 60.0%, 英语 40分钟 40.0% | 392 ms
+[PASS] 空周: 总 0 分钟 | 空列表 | 1696 ms
+```
+
+三例结果与本地实现完全一致，未出现 NaN 或字段缺失。第 3 例的 1696 ms 是冷启动，
+与第 1 周 hello 探针的 1914 ms 同一量级，不是函数写错。
+
+部署坐标（记录在 `cloud/subject_ratio/.deployed.json`，该文件已 gitignore）：
+
+| 项 | 值 |
+|---|---|
+| 函数名 | `study-time-subject-ratio` |
+| 区域 | `cn-north-4`（北京四） |
+| runtime | Python 3.9，128 MB，超时 10 s，handler `index.handler` |
+| 代码形态 | `zip`（index.py 置于包根，约 990 字节） |
+| URN | `urn:fss:cn-north-4:01a23f033db17a88b46c9fffa8fe09bc:function:default:study-time-subject-ratio:latest` |
+
+真实部署踩到的一个坑：华为云 SDK 的 `InvokeFunctionResponse` 把 `status` 定义成 `int`
+（函数执行状态码），而我们原先的返回体也用了 `status: "ok"`，反序列化直接
+`ValueError: invalid literal for int() with base 10: 'ok'`。因为 FunctionGraph 同步调用时
+函数输出本身就是响应体、外面没有信封，改为把契约字段命名为 `state` 解决，
+理由写在 `docs/cloud-subject-ratio.md`。
+
 
 ## 6. 接进后端
 
-部署成功后把地址写进 `backend/.env`，然后重启 API：
+函数默认没有公网调用地址，`CLOUD_FUNCTION_URL` 不能填 URN。要在控制台
+「函数 → 触发器」新建一个 **APIG（API 网关）触发器**，拿到 `https://...` 的调用地址，
+再写进 `backend/.env`：
 
 ```
-CLOUD_FUNCTION_URL=<函数调用地址或网关地址>
+CLOUD_FUNCTION_URL=<APIG 触发器给出的调用地址>
 CLOUD_TIMEOUT_SECONDS=3
 ```
+
+建触发器时注意：请求方法选 `POST`，路径与函数内 `handler` 约定一致，鉴权方式按课程演示选
+`None`/`APP`（选了 APP 还要在请求头带签名，后端目前只发裸 POST）。
+如果不想建触发器，就继续用 `local_stub.py`（同契约，第 2 周验收里替身部分依旧成立），
+但那就回到"真实云调用未接入"，M2 第 5 条的额度取证只能靠 `verify_cloud.py` 的直连调用。
 
 `analytics.py` 会同时用本地口径算一遍只做比对，不一致只写警告日志、
 不改变返回给前端的数字——前端拿到的一直是云端结果。

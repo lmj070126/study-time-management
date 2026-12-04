@@ -40,7 +40,7 @@ def invoke_subject_ratio(student_id: int, records: list[dict]) -> dict:
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise CloudUnavailable(str(exc)) from exc
 
-    if not isinstance(body, dict) or body.get("status") != "ok":
+    if not isinstance(body, dict) or body.get("state") != "ok":
         raise CloudUnavailable("云函数返回体不符合接口契约")
 
     subjects = body.get("subjects")

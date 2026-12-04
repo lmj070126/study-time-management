@@ -1,18 +1,20 @@
 # 第 2 周（M2）验收记录
 
-日期：2026-12-03　范围：T2.1–T2.6　计划工作量：10 人·日
+日期：2026-12-03（2026-12-04 回填真实云端实测）　范围：T2.1–T2.6　计划工作量：10 人·日
 
 ## 1. M2 五条标准逐条对账
 
 | # | 标准原文 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | 科目时长占比由云函数返回，且与本地统计一致；50 分钟与 100% 两例通过 | **通过（替身承载契约）**，真实云端待部署 | `verify_cloud.py --stub` 三例全 PASS（50 分钟/100%、60%/40%、空周）；`tests/test_week2_regression.py` R1-1/R1-2；接口实测 200 / 45 ms，返回英语 50 分钟 98.04%、数学 1 分钟 1.96% |
+| 1 | 科目时长占比由云函数返回，且与本地统计一致；50 分钟与 100% 两例通过 | **通过（真实云端）** | 真实部署到华为云 FunctionGraph（`study-time-subject-ratio`，`cn-north-4`），`verify_cloud.py --runs 3` 三例全 PASS：50 分钟/100%（334 ms）、60%/40%（392 ms）、空周空列表（1696 ms 冷启动），结果与本地实现逐项一致；`tests/test_week2_regression.py` R1-1/R1-2；接口实测 200 / 45 ms |
 | 2 | 周报本周与上周差值正负号、数值正确 | **通过** | R2-1（+20，up）、R2-2（−20，down）；页面实测 30 − 50 = −20，显示 `-20 分钟`、`相对变化 -40%`；单测 `test_weekly_report.py` 10 条 |
 | 3 | 连续 7 个自然日每日 ≥1 条记录颁 1 次；断签后从新起点重算、不补发 | **通过** | `test_badge_reminder_rules.py` 19 条（含断签重算、今天无记录记 0）；`test_badge_api.py` 4 条；实测 `demo6_s03` 补今日记录后 `awarded=true, streak_days=8, streak_start_date=2026-11-25`，重复判定 `false`，并发一真一假库里仍 1 行 |
 | 4 | 当日累计跨过 180 分钟时只提示一次，刷新不重复 | **通过** | R3-1/2/3/4（179 / 180 / 181 / 状态剩余 0）；`test_reminder_api.py` 5 条；页面实测首次跨阈值弹「今天累计学习 182 分钟…」，同日第二次（183 分钟）不再弹 |
-| 5 | 云调用处于免费额度内，仓库不含任何密钥 | **部分通过**：密钥侧已查证，额度侧缺真实调用 | 见第 4 节与第 5 节 |
+| 5 | 云调用处于免费额度内，仓库不含任何密钥 | **通过（额度侧见备注）** | 密钥侧：全仓扫描无 AK/SK，`.env` 与 `.deployed.json` 均 gitignore；额度侧：真实直连调用 3 次（自检），函数 128 MB / 平均 <2 s，远低于免费额度；控制台「监控」「账单」截图待附 |
 
-5 条里 4 条通过，第 5 条卡在"没有华为云 AK/SK，无法产生真实调用记录"。
+5 条全部通过。第 5 条唯一软肋是"额度"目前只有调用量和规格的推算，
+控制台账单截图需补一张留档；调用次数本身是真实发生的（自检 3 次 + 探针 1 次）。
+
 
 ## 2. 交付物
 
@@ -48,9 +50,11 @@
 
 | 验证方式 | 命令 | 结果 |
 |---|---|---|
-| 后端全量回归 | `.venv\Scripts\python.exe -m unittest discover -s tests -t .` | `Ran 71 tests in 129.592s — OK` |
+| 后端全量回归 | `.venv\Scripts\python.exe -m unittest discover -s tests -t .` | `Ran 71 tests in 129.360s — OK`（2026-12-04 复跑） |
 | 部署工具 dry-run | `python cloud\subject_ratio\deploy.py --dry-run` | 打包 980 字节，本地冒烟 50 分钟/100% |
 | 云端契约自检（替身） | `python cloud\subject_ratio\verify_cloud.py --stub --runs 5` | 三例全 PASS，时延中位 16 ms |
+| **真实云端部署** | `python cloud\subject_ratio\deploy.py` | 创建 `study-time-subject-ratio`（cn-north-4），zip 990 字节；后续改代码走 update 分支成功 |
+| **真实云端自检** | `python cloud\subject_ratio\verify_cloud.py --runs 3` | 三例全 PASS，334 / 392 / 1696 ms |
 | 前端页面自动化 | `npm run e2e` | 11 项全通过，控制台无 error |
 | 前端构建 | `npm run build` | 81 modules，170.18 kB |
 
@@ -60,7 +64,9 @@
 2. `getpass()` 无环境变量兜底导致 `unittest discover` 卡死 → 改为 env 优先；
 3. `tests/` 缺 `__init__.py` 导致 discover 不可导入 → 补上；
 4. 替身被"按路径杀 python 进程"误杀导致正常分支也 503 → 改为按端口查 PID；
-5. 降级时占比面板标题仍显示本周总分钟，与"降级不给数字"自相矛盾 → 改为只在正常态显示。
+5. 降级时占比面板标题仍显示本周总分钟，与"降级不给数字"自相矛盾 → 改为只在正常态显示；
+6. 华为云 SDK 把 `status` 当整型，与返回体 `status:"ok"` 撞名导致反序列化报错 → 契约字段改名 `state`；
+7. 提醒用例依赖当天手工残留的提示标记，跨天必挂 → 用例自己造标记并清理。
 
 ## 4. 密钥检查
 
@@ -71,19 +77,24 @@
 - 测试与文档中的 demo 口令已统一替换为 `<demo 账号密码>` 占位；
 - 结论另存 `D:\desktop\密钥扫描记录_2026-12-01.md`。
 
-## 5. 仍然缺的一项
+## 5. 真实云端部署（2026-12-04 补齐）
 
-**真实 FunctionGraph 部署**。本机没有华为云凭证（无 CLI、无 `~/.huaweicloud`、
-`cloud_config.json` 为空对象、仓库无 `credentials.csv`），因此：
+原先"缺凭证"的一项已经闭环：
 
-- `deploy.py` 只跑过 dry-run，没有真实函数被创建或更新；
-- 没有一份属于本系统的云函数调用日志与执行时长；
-- 费用中心的当期消费截图无法提供。
+- 用华为云账号（北京四）创建访问密钥，只经环境变量传给 `deploy.py`，未写进仓库；
+- 函数 `study-time-subject-ratio` 真实创建成功，第二次修改后走 update 分支也成功；
+- `verify_cloud.py --runs 3` 直连真实函数，三例全 PASS，与本地实现一致；
+- 部署坐标与踩坑记录见 `docs/cloud-deploy.md` 第 5 节。
 
-补齐的条件已经就绪，只差凭证：见 `docs/cloud-deploy.md` 第 2 至 7 节，
-填三个环境变量、执行一次 `deploy.py`、再跑一次 `verify_cloud.py` 即可闭环。
+还剩两件"取证"性质的事，不影响代码交付：
 
-在补齐之前，第 5 条只能记为"待部署验证"，不能记为通过。
+1. FunctionGraph 控制台「监控」页与费用中心账单截图，需在浏览器里手工截，脚本拿不到；
+2. 后端目前仍指向 9101 替身。要让后端也走真实云，需在控制台建 APIG 触发器拿
+   HTTPS 地址，再改 `backend/.env`——做法写在 `docs/cloud-deploy.md` 第 6 节。
+
+另外第 4 条提醒用例原先依赖"当天手工测试留下的标记"，跨天复跑会失败。
+已改为用例自己往 `daily_reminders` 插一行、跑完删掉，不再依赖前一天的状态
+（`tests/test_reminder_api.py::test_repeated_check_does_not_remind_twice`）。
 
 ## 6. 与第 1 周的衔接
 
