@@ -18,6 +18,7 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const breakNotice = ref('')
 let ticker = null
 
 const auth = () => ({
@@ -140,6 +141,18 @@ async function startFocus() {
   }
 }
 
+async function checkBreakReminder() {
+  // 服务端在跨过 180 分钟的那一次才返回 should_remind=true，前端只负责展示。
+  try {
+    const response = await axios.post('/api/reminders/break-check', {}, auth())
+    breakNotice.value = response.data.should_remind
+      ? `今天累计学习 ${response.data.minutes_today} 分钟，已超过 180 分钟，建议休息 5 到 10 分钟。`
+      : ''
+  } catch (err) {
+    breakNotice.value = ''
+  }
+}
+
 async function completeFocus() {
   if (!session.value || !canComplete.value) return
   busy.value = true
@@ -155,6 +168,7 @@ async function completeFocus() {
     notice.value = response.data.already_completed
       ? `学习记录 #${response.data.id} 已存在，没有重复计时`
       : `完成 ${response.data.minutes} 分钟专注，学习记录 #${response.data.id} 已保存`
+    await checkBreakReminder()
     await refresh()
   } catch (err) {
     reportError(err, '提交自评失败；如未到达服务端规定时间，请稍后重试')
@@ -282,6 +296,11 @@ onUnmounted(() => {
 
     <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
     <p v-if="notice" class="feedback notice" role="status">{{ notice }}</p>
+    <div v-if="breakNotice" class="break-banner" role="status">
+      <span aria-hidden="true">◷</span>
+      <p>{{ breakNotice }}</p>
+      <button type="button" class="break-dismiss" @click="breakNotice = ''">知道了</button>
+    </div>
 
     <div class="history-heading">
       <h3>最近学习记录</h3>
@@ -362,6 +381,10 @@ button:disabled, select:disabled { opacity: .58; cursor: not-allowed; }
 .feedback { padding: 12px 14px; border-radius: 9px; margin-top: 16px; }
 .error { background: #fff0f1; color: #b4384b; }
 .notice { background: #edf9f2; color: #176d4d; }
+.break-banner { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 14px 16px; border-radius: 12px; background: #fff6e9; border: 1px solid #ffe0b8; color: #8a5a20; }
+.break-banner > span { font-size: 20px; color: #d39433; }
+.break-banner p { margin: 0; flex: 1; font-size: 13px; line-height: 1.7; }
+.break-dismiss { border: 1px solid #e8c48f; background: white; color: #96622a; border-radius: 8px; padding: 7px 12px; font-size: 12px; }
 .history-heading { margin-top: 30px; }
 .empty { padding: 25px; background: #f8faff; border-radius: 12px; color: #8a96af; }
 .record-list { display: grid; gap: 9px; }

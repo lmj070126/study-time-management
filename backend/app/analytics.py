@@ -1,5 +1,6 @@
 """Student-only analytics sourced from recorded, completed study sessions."""
 
+import logging
 from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,11 +9,20 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from .analytics_metrics import UTC_PLUS_8, build_overview
+from .analytics_metrics import (
+    UTC_PLUS_8,
+    build_overview,
+    build_weekly_report,
+    subject_totals,
+    week_window,
+)
 from .auth import require_role
+from .cloud_client import CloudUnavailable, invoke_subject_ratio
 from .database import get_db
 
 router = APIRouter(prefix="/api/analytics", tags=["学习数据分析"])
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class Period(BaseModel):
@@ -119,3 +129,127 @@ def overview(
         task_total=task_counts["total"],
         task_done=task_counts["completed"],
     )
+
+
+@router.get("/weekly-report")
+def weekly_report(
+    user=Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    """本周与上周的本人分钟对比（周报页雏形，第 2 周 T2.5）。
+
+    周窗口为 Asia/Shanghai 周一 00:00 起算，查询只带当前登录学生的 id，
+    因此同班其他学生的记录不可能进入结果。
+    """
+    today = datetime.now(UTC_PLUS_8).date()
+    current_start, current_end = week_window(today)
+    previous_start = current_start - timedelta(days=7)
+
+    start_local = datetime.combine(previous_start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(current_end, time.min, tzinfo=UTC_PLUS_8)
+    utc_start = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    utc_end = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    uid = user["id"]
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT r.student_id, r.subject_id, r.started_at, r.minutes
+                FROM study_records AS r
+                WHERE r.student_id = :uid
+                  AND r.started_at >= :utc_start
+                  AND r.started_at < :utc_end
+                ORDER BY r.started_at, r.id
+            """),
+            {"uid": uid, "utc_start": utc_start, "utc_end": utc_end},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="周报暂不可用") from exc
+
+    report = build_weekly_report(
+        today_local=today,
+        current_records=rows,
+        previous_records=rows,
+    )
+    report["scope"] = "self"
+    return report
+
+
+def _warn_if_mismatch(student_id: int, cloud_subjects: list, local_subjects: list) -> None:
+    """云端与本地按同一规则各算一份，差异只报警、不替换展示结果。"""
+    cloud_minutes = {
+        int(item["subject_id"]): int(item["minutes"]) for item in cloud_subjects
+    }
+    local_minutes = {
+        int(item["subject_id"]): int(item["minutes"]) for item in local_subjects
+    }
+    if cloud_minutes != local_minutes:
+        logger.error(
+            "科目占比云端与本地不一致 student=%s cloud=%s local=%s",
+            student_id,
+            cloud_minutes,
+            local_minutes,
+        )
+
+
+@router.get("/subject-ratio")
+def subject_ratio(
+    user=Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    """科目时长占比由云函数计算；云端不可用时只返回降级提示。
+
+    本地同样算一份仅用于比对报警，绝不在云端失败时顶替展示。
+    """
+    today = datetime.now(UTC_PLUS_8).date()
+    start = today - timedelta(days=6)
+    start_local = datetime.combine(start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(today + timedelta(days=1), time.min, tzinfo=UTC_PLUS_8)
+    utc_start = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    utc_end = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    uid = user["id"]
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT r.subject_id, s.subject_name, r.minutes
+                FROM study_records AS r
+                JOIN subjects AS s ON s.id = r.subject_id
+                WHERE r.student_id = :uid
+                  AND r.started_at >= :utc_start
+                  AND r.started_at < :utc_end
+                ORDER BY r.started_at, r.id
+            """),
+            {"uid": uid, "utc_start": utc_start, "utc_end": utc_end},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="统计暂不可用") from exc
+
+    local_subjects = subject_totals(rows)
+    payload = [
+        {
+            "subject_id": item["subject_id"],
+            "subject_name": item["subject_name"],
+            "minutes": item["minutes"],
+        }
+        for item in local_subjects
+    ]
+
+    try:
+        cloud = invoke_subject_ratio(uid, payload)
+    except CloudUnavailable as exc:
+        logger.warning("科目占比云函数不可用 student=%s reason=%s", uid, exc)
+        raise HTTPException(status_code=503, detail="统计暂不可用") from exc
+
+    _warn_if_mismatch(uid, cloud["subjects"], local_subjects)
+
+    return {
+        "source": "cloud",
+        "period": {
+            "timezone": "UTC+08:00",
+            "start_date": start.isoformat(),
+            "end_date": today.isoformat(),
+        },
+        "total_minutes": cloud["total_minutes"],
+        "subjects": cloud["subjects"],
+    }

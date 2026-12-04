@@ -5,6 +5,7 @@ The test uses a one-minute focus interval and waits for real elapsed time.
 """
 
 import json
+import os
 import time
 import unittest
 from getpass import getpass
@@ -35,7 +36,8 @@ def api(method, path, body=None, token=None):
 
 class FocusIntegrationTest(unittest.TestCase):
     def test_live_one_minute_focus(self):
-        pwd = getpass("Demo account password (hidden): ")
+        pwd = os.getenv("DEMO_PASSWORD") or getpass(
+            "Demo account password (hidden): ")
         tokens = {}
         for user in ("demo6_s01", "demo6_s02"):
             code, response = api("POST", "/api/auth/login", {
