@@ -26,6 +26,166 @@ def _coerce_date(value) -> date:
     return date.fromisoformat(str(value))
 
 
+def minutes_by_local_day(records: Iterable[Mapping]) -> dict[date, int]:
+    """把明细按 UTC+8 本地日聚合为分钟数，空输入返回空字典。"""
+    totals: dict[date, int] = defaultdict(int)
+    for record in records:
+        minutes = int(record["minutes"])
+        if minutes <= 0:
+            continue
+        totals[local_study_date(record["started_at"])] += minutes
+    return dict(totals)
+
+
+def current_streak(
+    recorded_dates: Iterable[date], today_local: date
+) -> tuple[int, date | None]:
+    """从今天往回数的连续学习天数。
+
+    今天没有记录即中断，返回 (0, None) —— 断签后不补算历史最长连续。
+    第二个返回值是这段连续区间的起始日期，用于绑定勋章。
+    """
+    dates = {_coerce_date(item) for item in recorded_dates}
+    length = 0
+    start: date | None = None
+    cursor = today_local
+    while cursor in dates:
+        start = cursor
+        length += 1
+        cursor -= timedelta(days=1)
+    return length, start
+
+
+def badge_decision(
+    *,
+    recorded_dates: Iterable[date],
+    today_local: date,
+    awarded_start_dates: Iterable[date] = (),
+    required_days: int = 7,
+) -> dict:
+    """连续 7 天勋章判定。
+
+    "should_insert" 为 True 才写一条 user_badges；同一连续区间只颁一次，
+    因此延长连续天数时 streak_start_date 不变，重复触发也不会重复颁发。
+    """
+    length, start = current_streak(recorded_dates, today_local)
+    awarded = {_coerce_date(item) for item in awarded_start_dates}
+    eligible = length >= required_days
+    return {
+        "streak_days": length,
+        "streak_start_date": start,
+        "eligible": eligible,
+        "should_insert": eligible and start not in awarded,
+    }
+
+
+def reminder_decision(
+    *, minutes_today: int, already_reminded: bool, threshold: int = 180
+) -> bool:
+    """休息提醒判定：当日累计分钟首次达到阈值时提示一次。
+
+    179 分钟不提示；180 分钟提示；记到 181 分钟时因为已有服务端标记，不再提示。
+    标记是否存在由调用方查 daily_reminders 唯一键（学生,日期,类型）得出。
+    """
+    if already_reminded:
+        return False
+    return int(minutes_today) >= threshold
+
+
+def week_window(today_local: date) -> tuple[date, date]:
+    """该日所在自然周的窗口：周一 00:00 起算，返回 [周一, 下周一)。
+
+    Asia/Shanghai 没有夏令时，这里只做日期运算，时区换算由查询边界负责。
+    """
+    monday = today_local - timedelta(days=today_local.weekday())
+    return monday, monday + timedelta(days=7)
+
+
+def _window_totals(records: Iterable[Mapping], start: date, end: date) -> dict:
+    minutes = 0
+    sessions = 0
+    for record in records:
+        day = local_study_date(record["started_at"])
+        if not (start <= day < end):
+            continue
+        value = int(record["minutes"])
+        if value <= 0:
+            continue
+        minutes += value
+        sessions += 1
+    return {"minutes": minutes, "sessions": sessions}
+
+
+def build_weekly_report(
+    *,
+    today_local: date,
+    current_records: Iterable[Mapping],
+    previous_records: Iterable[Mapping],
+) -> dict:
+    """本周 / 上周分钟与差值（本周 − 上周），只使用已传入的本人记录。
+
+    本周是进行中的周，数字随时会变；上周是完整周。上周为 0 时差值比例返回 None，
+    避免除零，也避免把「从无到有」说成无穷增长。
+    """
+    current_start, current_end = week_window(today_local)
+    previous_start = current_start - timedelta(days=7)
+    previous_end = current_start
+
+    current = _window_totals(current_records, current_start, current_end)
+    previous = _window_totals(previous_records, previous_start, previous_end)
+    diff = current["minutes"] - previous["minutes"]
+
+    return {
+        "timezone": "UTC+08:00",
+        "current_week": {
+            "start_date": current_start.isoformat(),
+            "end_date": (current_end - timedelta(days=1)).isoformat(),
+            **current,
+        },
+        "previous_week": {
+            "start_date": previous_start.isoformat(),
+            "end_date": (previous_end - timedelta(days=1)).isoformat(),
+            **previous,
+        },
+        "diff_minutes": diff,
+        "diff_ratio": (
+            round(diff * 100 / previous["minutes"], 1) if previous["minutes"] else None
+        ),
+        "trend": "up" if diff > 0 else "down" if diff < 0 else "flat",
+    }
+
+
+def subject_totals(records: Iterable[Mapping]) -> list[dict]:
+    """按科目汇总分钟与占比，口径与云函数一致（分母为全部科目分钟之和）。
+
+    无有效记录时返回空列表；占比为 0 时返回 0.0，不产生 NaN。
+    """
+    buckets: dict[int, dict] = {}
+    total = 0
+    for record in records:
+        minutes = int(record["minutes"])
+        if minutes <= 0:
+            continue
+        subject_id = int(record["subject_id"])
+        bucket = buckets.setdefault(
+            subject_id,
+            {
+                "subject_id": subject_id,
+                "subject_name": str(record["subject_name"]),
+                "minutes": 0,
+            },
+        )
+        bucket["minutes"] += minutes
+        total += minutes
+
+    result = []
+    for bucket in buckets.values():
+        bucket["ratio"] = round(bucket["minutes"] * 100 / total, 2) if total else 0.0
+        result.append(bucket)
+    result.sort(key=lambda item: (-item["minutes"], item["subject_name"]))
+    return result
+
+
 def build_overview(
     *,
     today_local: date,
