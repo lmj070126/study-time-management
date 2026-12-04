@@ -1,5 +1,6 @@
 
 import json
+import os
 import unittest
 from getpass import getpass
 from urllib.request import Request, urlopen
@@ -55,7 +56,7 @@ class TestAuthIntegration(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        demo_password = getpass(
+        demo_password = os.getenv("DEMO_PASSWORD") or getpass(
             "请输入演示账号密码（不显示）："
         )
         cls.tokens = {}

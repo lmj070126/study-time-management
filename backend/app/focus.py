@@ -50,11 +50,19 @@ def _own_session(db: Session, session_id: int, student_id: int):
 
 
 def _record(db: Session, session_id: int, student_id: int):
+    """Read the completed record with a locking read.
+
+    The plain SELECT here would use the transaction's REPEATABLE-READ snapshot,
+    which can predate a concurrent completion by another request. A locking read
+    is a current read, so a double-click sees the record the first call wrote
+    instead of reporting "completed session is missing its record".
+    """
     row = db.execute(
         text("""
             SELECT id, focus_session_id, minutes, rating, started_at, ended_at
             FROM study_records
             WHERE focus_session_id = :session_id AND student_id = :student_id
+            FOR UPDATE
         """),
         {"session_id": session_id, "student_id": student_id},
     ).mappings().first()
