@@ -10,6 +10,12 @@ const data = ref(null)
 const loading = ref(false)
 const error = ref('')
 
+const weekly = ref(null)
+const cloudRatio = ref(null)
+const cloudError = ref('')
+const badges = ref([])
+const badgeProgress = ref(null)
+
 const summary = computed(() => data.value?.summary ?? null)
 const chartDays = computed(() => {
   const days = data.value?.daily ?? []
@@ -20,13 +26,28 @@ const chartDays = computed(() => {
     barHeight: day.minutes ? Math.max(5, 100 * day.minutes / maximum) : 0,
   }))
 })
-const subjects = computed(() => {
-  const list = data.value?.subjects ?? []
-  const total = Math.max(1, summary.value?.week_minutes ?? 0)
-  return list.map(item => ({
-    ...item,
-    percentage: 100 * item.minutes / total,
-  }))
+// 科目占比只展示云函数返回的结果；云端失败时保持空数组，绝不用本地结果顶替。
+const subjects = computed(() => (cloudRatio.value?.subjects ?? []).map(item => ({
+  ...item,
+  percentage: item.ratio,
+})))
+const diffLabel = computed(() => {
+  const value = weekly.value?.diff_minutes
+  if (value == null) return '—'
+  return value > 0 ? `+${value}` : `${value}`
+})
+const diffTone = computed(() => {
+  const value = weekly.value?.diff_minutes
+  if (value == null || value === 0) return 'flat'
+  return value > 0 ? 'up' : 'down'
+})
+const badgeHint = computed(() => {
+  const progress = badgeProgress.value
+  if (!progress) return ''
+  if (progress.streak_days === 0) {
+    return '今天还没有学习记录，连续计数从 0 开始；连续 7 天可获勋章'
+  }
+  return `当前连续 ${progress.streak_days} 天，满 ${progress.required_days} 天可获勋章`
 })
 const ratingPoints = computed(() => (data.value?.daily ?? []).map((day, index) => {
   if (day.average_rating == null) return null
@@ -73,6 +94,46 @@ function formatMinutes(minutes) {
   if (minutes < 60) return `${minutes} 分钟`
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`
 }
+async function loadCloudRatio() {
+  cloudError.value = ''
+  cloudRatio.value = null
+  try {
+    const response = await axios.get('/api/analytics/subject-ratio', {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    cloudRatio.value = response.data
+  } catch (err) {
+    if (err.response?.status === 401) {
+      emit('unauthorized')
+      return
+    }
+    // 后端降级时只给了 detail，不含任何分钟数字；这里同样不展示数字。
+    cloudError.value = err.response?.data?.detail === '统计暂不可用'
+      ? '统计暂不可用'
+      : '统计暂不可用'
+  }
+}
+async function loadWeeklyReport() {
+  try {
+    const response = await axios.get('/api/analytics/weekly-report', {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    weekly.value = response.data
+  } catch (err) {
+    if (err.response?.status === 401) emit('unauthorized')
+  }
+}
+async function loadBadges() {
+  try {
+    const response = await axios.get('/api/badges', {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    badges.value = response.data.badges ?? []
+    badgeProgress.value = response.data.progress ?? null
+  } catch (err) {
+    if (err.response?.status === 401) emit('unauthorized')
+  }
+}
 async function refreshAnalytics() {
   if (loading.value || !props.token) return
   loading.value = true
@@ -95,6 +156,7 @@ async function refreshAnalytics() {
   } finally {
     loading.value = false
   }
+  await Promise.all([loadCloudRatio(), loadWeeklyReport(), loadBadges()])
 }
 onMounted(refreshAnalytics)
 </script>
@@ -120,6 +182,26 @@ onMounted(refreshAnalytics)
         {{ data.period.start_date }} 至 {{ data.period.end_date }}
         <span>（{{ data.period.timezone }}）</span>
       </p>
+
+      <section v-if="weekly" class="weekly-strip">
+        <div class="weekly-item">
+          <span>本周</span>
+          <strong>{{ weekly.current_week.minutes }} <small>分钟</small></strong>
+          <em>{{ weekly.current_week.start_date }} 起 · 进行中</em>
+        </div>
+        <div class="weekly-item">
+          <span>上周</span>
+          <strong>{{ weekly.previous_week.minutes }} <small>分钟</small></strong>
+          <em>{{ weekly.previous_week.start_date }} 至 {{ weekly.previous_week.end_date }}</em>
+        </div>
+        <div class="weekly-item" :class="`diff-${diffTone}`">
+          <span>较上周差值</span>
+          <strong>{{ diffLabel }} <small>分钟</small></strong>
+          <em v-if="weekly.diff_ratio != null">相对变化 {{ weekly.diff_ratio }}%</em>
+          <em v-else>上周无记录，不计算百分比</em>
+        </div>
+      </section>
+
       <div class="metric-grid">
         <div class="metric-card">
           <span class="metric-icon">◷</span>
@@ -168,18 +250,23 @@ onMounted(refreshAnalytics)
         <article class="chart-panel">
           <div class="panel-heading">
             <h3>科目时间分布</h3>
-            <span>近7天</span>
+            <span>近7天 · 云端计算</span>
           </div>
-          <div v-if="subjects.length" class="subjects">
+          <div v-if="cloudError" class="empty warning">
+            <strong>{{ cloudError }}</strong>
+            <small>云函数超时或不可用时不展示任何替代数字，稍后可重新加载。</small>
+          </div>
+          <div v-else-if="subjects.length" class="subjects">
             <div v-for="subject in subjects" :key="subject.subject_id" class="subject-row">
               <div class="subject-labels">
                 <strong>{{ subject.subject_name }}</strong>
-                <span>{{ subject.minutes }} 分钟 · {{ subject.sessions }} 次</span>
+                <span>{{ subject.minutes }} 分钟 · {{ subject.ratio }}%</span>
               </div>
               <div class="subject-track">
                 <div class="subject-fill" :style="{ width: `${subject.percentage}%` }"></div>
               </div>
             </div>
+            <p class="chart-hint">占比由华为云函数返回（总分钟 {{ cloudRatio.total_minutes }}），本地同规则结果仅用于比对报警。</p>
           </div>
           <div v-else class="empty">本周暂无科目学习记录</div>
         </article>
@@ -230,6 +317,23 @@ onMounted(refreshAnalytics)
           <small>基于本周指标的透明规则建议，不代表 AI 预测或医学评估。</small>
         </div>
       </section>
+
+      <section class="badge-panel">
+        <div class="panel-heading">
+          <h3>学习勋章</h3>
+          <span>{{ badgeHint }}</span>
+        </div>
+        <div v-if="badges.length" class="badge-list">
+          <div v-for="badge in badges" :key="`${badge.badge_code}-${badge.streak_start_date}`" class="badge-item">
+            <span class="badge-medal" aria-hidden="true">✦</span>
+            <div>
+              <strong>{{ badge.badge_name }}</strong>
+              <small>{{ badge.streak_start_date }} 至 {{ badge.streak_end_date }} 连续达成</small>
+            </div>
+          </div>
+        </div>
+        <div v-else class="empty">还没有勋章：连续 7 个自然日每天至少完成一次专注即可获得。</div>
+      </section>
     </template>
   </section>
 </template>
@@ -273,6 +377,23 @@ onMounted(refreshAnalytics)
 .subject-track,.completion-track{width:100%;height:10px;background:#edf1fa;border-radius:999px;overflow:hidden}
 .subject-fill,.completion-track>div{height:100%;background:linear-gradient(90deg,#526bd1,#899af1);border-radius:999px}
 .empty{padding:48px 10px;text-align:center;color:#96a0b3;font-size:13px}
+.empty.warning{padding:34px 14px;background:#fff8ef;border:1px solid #ffe4c4;border-radius:12px;color:#a5672a}
+.empty.warning strong{display:block;font-size:15px;margin-bottom:8px}
+.empty.warning small{color:#a88055;font-size:11px}
+.weekly-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:6px 0 20px;padding:20px;border:1px solid #e6ecf7;border-radius:16px;background:linear-gradient(120deg,#f8faff,#f2f6ff)}
+.weekly-item{display:grid;gap:6px;min-width:0}
+.weekly-item span{font-size:12px;color:#7d8aa3}
+.weekly-item strong{font-size:26px;color:#24345d;font-weight:800;letter-spacing:-1px}
+.weekly-item strong small{font-size:12px;color:#93a0b6;font-weight:500;letter-spacing:0}
+.weekly-item em{font-style:normal;font-size:11px;color:#98a4b8}
+.weekly-item.diff-up strong{color:#237a5c}
+.weekly-item.diff-down strong{color:#b4485f}
+.badge-panel{margin-top:20px;padding:23px;border:1px solid #e8edf5;border-radius:16px}
+.badge-list{display:grid;gap:12px;margin-top:18px}
+.badge-item{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;background:#f6f9ff;border:1px solid #e6edfb}
+.badge-medal{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;background:#e8edff;color:#5270c9;font-size:19px}
+.badge-item strong{display:block;font-size:14px;color:#28395c}
+.badge-item small{display:block;font-size:11px;color:#93a0b6;margin-top:4px}
 .rating-chart{width:100%;height:auto;display:block;margin-top:14px}
 .rating-dates{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;color:#94a0b5;font-size:10px;padding:0 4% 0 6%}
 .completion-value{font-size:58px;font-weight:800;color:#425fc6;margin:28px 0 16px;letter-spacing:-2px}
@@ -285,5 +406,5 @@ onMounted(refreshAnalytics)
 .insight p{margin:0 0 10px;color:#405173;line-height:1.75;font-size:14px}
 .insight small{font-size:11px;color:#9aa6bc}
 @media(max-width:1000px){.metric-grid{grid-template-columns:repeat(2,1fr)}.chart-grid{grid-template-columns:1fr}}
-@media(max-width:600px){.analytics{padding:18px;margin:16px auto}.analytics-header{align-items:flex-start}.analytics-header h2{font-size:23px}.metric-grid{gap:10px}.metric-card{padding:16px}.metric-card strong{font-size:20px}.chart-panel{padding:16px}.bar-chart{gap:5px}.subject-labels{flex-wrap:wrap}}
+@media(max-width:600px){.analytics{padding:18px;margin:16px auto}.analytics-header{align-items:flex-start}.analytics-header h2{font-size:23px}.metric-grid{gap:10px}.metric-card{padding:16px}.metric-card strong{font-size:20px}.chart-panel{padding:16px}.bar-chart{gap:5px}.subject-labels{flex-wrap:wrap}.weekly-strip{grid-template-columns:1fr;gap:12px;padding:16px}.badge-panel{padding:16px}}
 </style>
