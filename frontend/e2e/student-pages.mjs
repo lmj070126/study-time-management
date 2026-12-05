@@ -51,7 +51,9 @@ async function run() {
   fs.mkdirSync(ARTIFACTS, { recursive: true })
   setMode('ok')
 
-  const browser = await chromium.launch()
+  // 本机没有 Playwright 自带 Chromium 时，可用 E2E_CHANNEL=msedge 走系统浏览器
+  const launchOptions = process.env.E2E_CHANNEL ? { channel: process.env.E2E_CHANNEL } : {}
+  const browser = await chromium.launch(launchOptions)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   const consoleErrors = []
   let degradedWindow = false
