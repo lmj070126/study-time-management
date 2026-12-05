@@ -102,51 +102,85 @@ docs/        各模块规则、接口契约、验收记录
 规则细节见 `docs/stats-rules.md`、`docs/weekly-report.md`、`docs/badges.md`、
 `docs/reminders.md`、`docs/cloud-subject-ratio.md`。
 
+## 第 3 周新增（T3.1–T3.5）
+
+| 任务 | 内容 | 主要位置 |
+|---|---|---|
+| T3.1 | 函数② 每日定时扫描：云端判定连续 7 日、后端按唯一键落库；定时与手工共用同一入口 | `cloud/daily_scan/`、`backend/app/scheduled.py` |
+| T3.2 | 小班保护：有效学生数 < 5 时班级视图整段静默，≥ 5 只给汇总 | `backend/app/class_analytics.py` |
+| T3.3 | 班主任端：班级汇总 + 匿名时长榜（仅化名与本周分钟） | `frontend/src/components/TeacherWorkspace.vue` |
+| T3.4 | 管理员端：科目维护、勋章规则维护，不提供任何代记时长入口 | `backend/app/admin.py`、`AdminWorkspace.vue` |
+| T3.5 | 越权矩阵：27 行 × 4 角色 = 108 次请求，脚本生成表格 | `scripts/permission_matrix.py`、`docs/week3-permission-matrix.md` |
+
+新增接口：
+
+| 方法 | 路径 | 谁能用 | 说明 |
+|---|---|---|---|
+| POST | `/api/internal/badges/scan` | 调度令牌 | 每日扫描入口；令牌缺失 503，令牌不对 401，云端不可用 503 且不写库 |
+| GET | `/api/classes` | 班主任 / 管理员 | 按角色过滤的班级清单 |
+| GET | `/api/classes/{id}/summary` | 班主任（本班）/ 管理员 | 班级汇总；< 5 人整段 `suppressed` |
+| GET | `/api/classes/{id}/leaderboard` | 班主任（本班）/ 管理员 | 匿名榜，只有 `rank/alias/minutes` |
+| GET/POST/PATCH | `/api/admin/subjects`、`/api/admin/badge-rules` | 管理员 | 科目与勋章规则维护 |
+
+新增页面：班主任「班级看板」（含 4 人班静默态）、管理员「基础配置」。
+规则细节见 `docs/cloud-daily-scan.md`、`docs/class-privacy.md`、`docs/teacher-console.md`、
+`docs/admin-console.md`，验收对账见 `docs/milestone-3-acceptance.md`。
+
 ## 测试
 
-后端（需要 MySQL、API、替身都在运行）：
+后端（需要 MySQL、API、9101 与 9102 两个替身都在运行）：
 
 ```powershell
 $env:DEMO_PASSWORD = "<种子账号密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-当前结果：71 条通过，约 130 秒（含两条并发慢测试）。
+当前结果：108 条通过，约 134 秒（含两条并发慢测试）。
 
-前端页面自动化（需要 dev server、API、替身）：
+前端页面自动化（需要 dev server 与 API）：
 
 ```powershell
 cd frontend
 $env:E2E_PASSWORD = "<种子账号密码>"
-npm run e2e
+npm run e2e:student   # 11 项：登录、周报数字自洽、差值符号、云端占比、降级文案、控制台无异常
+npm run e2e:teacher   # 9 项：班级汇总、匿名榜、无明细入口、4 人班静默
+npm run e2e:admin     # 7 项：科目与勋章规则、无补记入口
 ```
 
-11 项检查，覆盖登录、周报数字自洽、差值符号、云端占比、降级文案、控制台无异常。
+没有 Playwright 自带 Chromium 时加 `$env:E2E_CHANNEL = "msedge"` 走系统浏览器。
 截图输出到 `frontend/e2e/artifacts/`（已 gitignore）。
 
-用例清单见 `docs/week2-test-cases.md`。
+用例清单见 `docs/week2-test-cases.md`；越权矩阵见 `docs/week3-permission-matrix.md`。
 
 ## 云函数部署
 
 开发期用本地替身跑通契约，真实部署需要华为云 AK/SK：
 
 ```powershell
-$env:HW_AK="..."; $env:HW_SK="..."
+$env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
 .\.venv\Scripts\python.exe cloud\subject_ratio\deploy.py --dry-run   # 不联网，先验打包
 .\.venv\Scripts\python.exe cloud\subject_ratio\deploy.py             # 真实创建或更新
 .\.venv\Scripts\python.exe cloud\subject_ratio\verify_cloud.py       # 契约与时延自检
+
+# 函数②（每日定时扫描）：部署时会顺带建 TIMER 触发器
+.\.venv\Scripts\python.exe cloud\daily_scan\deploy.py --dry-run
+.\.venv\Scripts\python.exe cloud\daily_scan\deploy.py
+.\.venv\Scripts\python.exe cloud\daily_scan\verify_cloud.py --runs 3
 ```
 
-完整步骤、免费额度取证与常见报错见 `docs/cloud-deploy.md`。
+完整步骤、免费额度取证与常见报错见 `docs/cloud-deploy.md`；
+函数② 与定时触发器（含 `event_type_code` 必须写 `TIMER` 这个坑）见 `docs/cloud-daily-scan.md`。
 
 ## 当前状态与已知缺口
 
-- 第 1、2 周功能已完成，后端 71 条测试、前端 11 项页面检查全部通过；
-- 第 2 周验收对账见 `docs/milestone-2-acceptance.md`；
-- **唯一缺口**：科目占比云函数尚未部署到真实 FunctionGraph。本机没有华为云凭证，
-  因此还没有属于本系统的云调用记录与费用中心截图。补齐只需一次 `deploy.py`；
-- 仓库不含任何密钥。`backend/.env`、`cloud/subject_ratio/.deployed.json`、
-  `mode.txt` 均在 gitignore 中，接手时需按第 3 步自行生成。
+- 第 1、2、3 周功能已完成，后端 108 条测试、前端 27 项页面检查全部通过；
+- 第 2 周验收对账见 `docs/milestone-2-acceptance.md`，第 3 周见 `docs/milestone-3-acceptance.md`；
+- 两个云函数都已真实部署到 FunctionGraph（`study-time-subject-ratio` 与 `study-time-daily-scan`），
+  每日 01:00 的 TIMER 触发器已用同形探针验证过到点触发；云端坐标见 `docs/cloud-daily-scan.md`；
+- **仍缺**：FunctionGraph 控制台的触发器页与监控页截图（脚本拿不到，需人工截）；
+  后端目前仍经 9102 替身调用函数②，要端到端走真云需 APIG 触发器或后端 SDK 通道；
+- 仓库不含任何密钥。`backend/.env`、`cloud/*/.deployed.json`、`cloud/*/mode.txt`
+  均在 gitignore 中，接手时需自行生成。
 
 ## 交接注意
 
