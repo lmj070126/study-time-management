@@ -3,6 +3,8 @@
 import { ref, computed } from 'vue'
 import axios from 'axios'
 import StudentWorkspace from './components/StudentWorkspace.vue'
+import TeacherWorkspace from './components/TeacherWorkspace.vue'
+import AdminWorkspace from './components/AdminWorkspace.vue'
 
 const username = ref('')
 const password = ref('')
@@ -159,6 +161,8 @@ function logout() {
     </div>
 
     <StudentWorkspace v-else-if="user.role === 'student'" :user="user" :token="accessToken" @logout="logout" @unauthorized="logout" />
+    <TeacherWorkspace v-else-if="user.role === 'teacher'" :user="user" :token="accessToken" @logout="logout" @unauthorized="logout" />
+    <AdminWorkspace v-else-if="user.role === 'admin'" :user="user" :token="accessToken" @logout="logout" @unauthorized="logout" />
     <div v-else class="dashboard">
       <header class="dashboard-header">
         <div class="brand dark-brand">

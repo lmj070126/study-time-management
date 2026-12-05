@@ -1,4 +1,4 @@
-﻿.env
+.env
 .env.*
 !.env.example
 .venv/
@@ -10,8 +10,10 @@ dist/
 .pytest_cache/
 # 云函数本地替身的模式开关，仅开发期使用
 cloud/subject_ratio/mode.txt
+cloud/daily_scan/mode.txt
 
 # 端到端测试产物与部署状态文件
 frontend/e2e/artifacts/
 frontend/dev.log
 cloud/subject_ratio/.deployed.json
+cloud/daily_scan/.deployed.json
