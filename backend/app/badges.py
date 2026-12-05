@@ -1,4 +1,4 @@
-"""连续学习勋章：判定与颁发。
+﻿"""连续学习勋章：判定与颁发。
 
 本阶段只做"判定 + 颁发"（手工触发）。定时触发与整点调度属于第 3 周 T3.1。
 重复颁发由 user_badges 的唯一键 (student_id, badge_rule_id, streak_start_date)
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/badges", tags=["学习勋章"])
 BADGE_CODE = "streak_7d"
 
 
-def _load_rule(db: Session) -> dict:
+def load_rule(db: Session) -> dict:
     row = db.execute(
         text("""
             SELECT id, badge_code, badge_name, required_days
@@ -73,7 +73,7 @@ def evaluate_badge(
     today = datetime.now(UTC_PLUS_8).date()
 
     try:
-        rule = _load_rule(db)
+        rule = load_rule(db)
         decision = badge_decision(
             recorded_dates=_recorded_days(db, uid),
             today_local=today,
@@ -130,7 +130,7 @@ def my_badges(
     """已获得的勋章列表 + 当前连续进度。"""
     uid = user["id"]
     try:
-        rule = _load_rule(db)
+        rule = load_rule(db)
         awarded = db.execute(
             text("""
                 SELECT b.badge_code, b.badge_name,

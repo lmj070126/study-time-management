@@ -1,0 +1,236 @@
+"""内部调度入口：连续 7 日扫描（T3.1）。
+
+分工
+----
+- 云函数②（study-time-daily-scan）负责判定：给一批「学生 + 有记录的本地日期」
+  算出连续天数、是否该颁、以及幂等用的 scan_id 与 digest；
+- 本模块负责取数与落库：按 UTC+8 自然日取窗口内的记录，调云端拿判定，
+  再按 user_badges 的唯一键 (student_id, badge_rule_id, streak_start_date)
+  写入，重复触发只会命中 ON DUPLICATE KEY UPDATE。
+
+为什么不用 `require_role`
+------------------------
+这是机器对机器的入口：云端定时触发器、本机计划任务、运维手工回放都走它，
+用共享令牌（SCHEDULE_TOKEN）而不是 JWT；令牌缺失或过短时直接 503，
+宁可入口不可用，也不留一个无鉴权的写接口。
+"""
+
+import hmac
+import logging
+import os
+from datetime import date, datetime, time, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from .analytics_metrics import UTC_PLUS_8
+from .badges import load_rule
+from .cloud_client import CloudUnavailable, invoke_daily_scan
+from .database import get_db
+
+router = APIRouter(prefix="/api/internal", tags=["内部调度"])
+
+logger = logging.getLogger("uvicorn.error")
+
+WINDOW_DAYS = 7
+MIN_TOKEN_LENGTH = 16
+
+
+class ScanRequest(BaseModel):
+    trigger: str = Field(default="manual", pattern="^(timer|manual)$")
+    as_of: str | None = None
+    dry_run: bool = False
+
+
+def require_schedule_token(
+    x_schedule_token: str | None = Header(default=None, alias="X-Schedule-Token"),
+) -> None:
+    expected = os.getenv("SCHEDULE_TOKEN")
+    if not expected or len(expected) < MIN_TOKEN_LENGTH:
+        raise HTTPException(status_code=503, detail="调度入口未配置")
+    if not x_schedule_token or not hmac.compare_digest(x_schedule_token, expected):
+        raise HTTPException(status_code=401, detail="调度令牌无效")
+
+
+def _resolve_as_of(raw: str | None) -> date:
+    if not raw:
+        return datetime.now(UTC_PLUS_8).date()
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="as_of 需为 YYYY-MM-DD")
+
+
+def _utc_bounds(start: date, end_exclusive: date) -> tuple[datetime, datetime]:
+    """把 UTC+8 的日期窗口换成数据库里的 UTC DATETIME 边界。"""
+    start_local = datetime.combine(start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(end_exclusive, time.min, tzinfo=UTC_PLUS_8)
+    return (
+        start_local.astimezone(timezone.utc).replace(tzinfo=None),
+        end_local.astimezone(timezone.utc).replace(tzinfo=None),
+    )
+
+
+def _collect(db: Session, as_of: date, rule_id: int):
+    """取窗口内每个学生的有记录日期，以及该规则下已颁过的连续起点。"""
+    start = as_of - timedelta(days=WINDOW_DAYS - 1)
+    utc_start, utc_end = _utc_bounds(start, as_of + timedelta(days=1))
+
+    students = db.execute(
+        text("""
+            SELECT id
+            FROM users
+            WHERE role = 'student' AND is_active = TRUE
+            ORDER BY id
+        """)
+    ).scalars().all()
+
+    rows = db.execute(
+        text("""
+            SELECT student_id,
+                   DATE(DATE_ADD(started_at, INTERVAL 8 HOUR)) AS local_day
+            FROM study_records
+            WHERE started_at >= :utc_start
+              AND started_at < :utc_end
+              AND minutes > 0
+            GROUP BY student_id, local_day
+            ORDER BY student_id, local_day
+        """),
+        {"utc_start": utc_start, "utc_end": utc_end},
+    ).mappings().all()
+
+    days_by_student: dict[int, list[str]] = {int(sid): [] for sid in students}
+    for row in rows:
+        key = int(row["student_id"])
+        if key in days_by_student:
+            days_by_student[key].append(str(row["local_day"]))
+
+    awarded_rows = db.execute(
+        text("""
+            SELECT student_id, streak_start_date
+            FROM user_badges
+            WHERE badge_rule_id = :rule_id
+        """),
+        {"rule_id": rule_id},
+    ).mappings().all()
+    awarded_by_student: dict[int, list[str]] = {}
+    for row in awarded_rows:
+        awarded_by_student.setdefault(int(row["student_id"]), []).append(
+            str(row["streak_start_date"])
+        )
+
+    records = [
+        {"student_key": str(sid), "recorded_dates": days}
+        for sid, days in days_by_student.items()
+    ]
+    awarded = {str(sid): starts for sid, starts in awarded_by_student.items()}
+    return start, records, awarded
+
+
+def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> tuple[int, int]:
+    """只写 action == "award" 的行；同一连续区长不了第二条。"""
+    inserted = 0
+    skipped = 0
+    for item in decisions:
+        if item.get("action") == "skip_existing":
+            skipped += 1
+            continue
+        if item.get("action") != "award":
+            continue
+        result = db.execute(
+            text("""
+                INSERT INTO user_badges
+                    (student_id, badge_rule_id, streak_start_date, streak_end_date)
+                VALUES (:uid, :rid, :start, :end)
+                ON DUPLICATE KEY UPDATE id = id
+            """),
+            {
+                "uid": int(item["student_key"]),
+                "rid": rule_id,
+                "start": item["streak_start_date"],
+                "end": as_of,
+            },
+        )
+        if result.rowcount == 1:
+            inserted += 1
+        else:
+            skipped += 1
+    return inserted, skipped
+
+
+@router.post("/badges/scan")
+def scan_badges(
+    payload: ScanRequest | None = None,
+    _: None = Depends(require_schedule_token),
+    db: Session = Depends(get_db),
+):
+    """执行一次连续 7 日扫描：云端判定 → 后端落库（幂等）。"""
+    payload = payload or ScanRequest()
+    as_of = _resolve_as_of(payload.as_of)
+
+    try:
+        rule = load_rule(db)
+        start, records, awarded = _collect(db, as_of, rule["id"])
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="扫描暂不可用")
+
+    try:
+        cloud = invoke_daily_scan(
+            records=records,
+            awarded_start_dates=awarded,
+            as_of=as_of.isoformat(),
+            required_days=rule["required_days"],
+            trigger=payload.trigger,
+        )
+    except CloudUnavailable as exc:
+        logger.warning("连续扫描云函数不可用 trigger=%s reason=%s", payload.trigger, exc)
+        raise HTTPException(status_code=503, detail="扫描暂不可用") from exc
+
+    decisions = cloud["core"]["decisions"]
+    inserted = 0
+    skipped = sum(1 for item in decisions if item.get("action") == "skip_existing")
+
+    if not payload.dry_run:
+        try:
+            inserted, more_skipped = _persist(db, decisions, rule["id"], as_of)
+            skipped += more_skipped
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            raise HTTPException(status_code=503, detail="扫描暂不可用")
+
+    logger.info(
+        "连续扫描 trigger=%s scan_id=%s 学生=%d 应颁=%d 新增=%d 跳过=%d 窗口=%s",
+        payload.trigger, cloud["scan_id"], len(records),
+        cloud["summary"]["to_award"], inserted, skipped, start.isoformat(),
+    )
+
+    return {
+        "state": "ok",
+        "source": "cloud",
+        "trigger": payload.trigger,
+        "dry_run": payload.dry_run,
+        "scan_id": cloud["scan_id"],
+        "digest": cloud["digest"],
+        "as_of": as_of.isoformat(),
+        "window": {
+            "start_date": start.isoformat(),
+            "end_date": as_of.isoformat(),
+            "days": WINDOW_DAYS,
+            "timezone": "UTC+08:00",
+        },
+        "required_days": rule["required_days"],
+        "badge_code": rule["badge_code"],
+        "summary": {
+            "students": len(records),
+            "eligible": cloud["summary"]["eligible"],
+            "inserted": inserted,
+            "skipped_existing": skipped,
+        },
+        "cloud_elapsed_ms": cloud.get("elapsed_ms"),
+    }

@@ -10,6 +10,9 @@ from .focus import router as focus_router
 from .analytics import router as analytics_router
 from .badges import router as badges_router
 from .reminders import router as reminders_router
+from .scheduled import router as scheduled_router
+from .class_analytics import router as class_analytics_router
+from .admin import router as admin_router
 
 # 创建 FastAPI 应用
 app = FastAPI(
@@ -25,6 +28,9 @@ app.include_router(focus_router)
 app.include_router(analytics_router)
 app.include_router(badges_router)
 app.include_router(reminders_router)
+app.include_router(scheduled_router)
+app.include_router(class_analytics_router)
+app.include_router(admin_router)
 
 
 @app.get("/api/health", tags=["系统检查"])
