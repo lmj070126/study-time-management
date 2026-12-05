@@ -175,6 +175,10 @@ $env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
 
 - 第 1、2、3 周功能已完成，后端 108 条测试、前端 27 项页面检查全部通过；
 - 第 2 周验收对账见 `docs/milestone-2-acceptance.md`，第 3 周见 `docs/milestone-3-acceptance.md`；
+- 合并记录：第 2 周的 7 个提交经 PR [#10](https://github.com/lmj070126/study-time-management/pull/10)
+  （分支 `feat/week2-complete`，合并提交 `bb43896`）合并进 main；
+  第 3 周的 5 个提交经 PR [#11](https://github.com/lmj070126/study-time-management/pull/11)
+  （分支 `feat/week3`，合并提交 `bc5308a`）合并进 main，合并后 main 即第 3 周末的完整状态；
 - 两个云函数都已真实部署到 FunctionGraph（`study-time-subject-ratio` 与 `study-time-daily-scan`），
   每日 01:00 的 TIMER 触发器已用同形探针验证过到点触发；云端坐标见 `docs/cloud-daily-scan.md`；
 - **仍缺**：FunctionGraph 控制台的触发器页与监控页截图（脚本拿不到，需人工截）；
