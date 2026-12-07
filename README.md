@@ -126,19 +126,21 @@ docs/        各模块规则、接口契约、验收记录
 规则细节见 `docs/cloud-daily-scan.md`、`docs/class-privacy.md`、`docs/teacher-console.md`、
 `docs/admin-console.md`，验收对账见 `docs/milestone-3-acceptance.md`。
 
-## 第 4 周新增（T4.1 下周预估）
+## 第 4 周新增（T4.1 下周预估、T4.2 周报导出）
 
 | 任务 | 内容 | 主要位置 |
 |---|---|---|
 | T4.1 | 下周预估：最近 4 个已结束完整周的平均分钟，四舍五入取整；只取完整周，本周进行中的分钟不计入；页面列出 4 周分钟、预估值与较上周差值 | `backend/app/analytics_metrics.py`、`backend/app/analytics.py`、`StudentWeeklyReport.vue` |
+| T4.2 | 个人周报导出：CSV 含本周/上周、4 个完整周、预估值与较上周差值，与页面同一份数据源；仅本人，4 人班学生也可下载 | `backend/app/analytics.py`、`StudentWeeklyReport.vue` |
 
 新增接口：
 
 | 方法 | 路径 | 谁能用 | 说明 |
 |---|---|---|---|
 | GET | `/api/analytics/forecast` | 学生本人 | 4 个完整周分钟、预估值、较上周差值；教师与管理员 403 |
+| GET | `/api/analytics/weekly-report/export` | 学生本人 | 下载本人周报 CSV（UTF-8 BOM）；教师与管理员 403 |
 
-规则与实测数字见 `docs/week4-forecast.md`。
+规则与实测数字见 `docs/week4-forecast.md`、`docs/week4-export.md`。
 
 ## 测试
 
@@ -149,14 +151,14 @@ $env:DEMO_PASSWORD = "<种子账号密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-当前结果：121 条通过，约 135 秒（含两条并发慢测试）。
+当前结果：128 条通过，约 136 秒（含两条并发慢测试）。
 
 前端页面自动化（需要 dev server 与 API）：
 
 ```powershell
 cd frontend
 $env:E2E_PASSWORD = "<种子账号密码>"
-npm run e2e:student   # 12 项：登录、周报数字自洽、差值符号、下周预估、云端占比、降级文案、控制台无异常
+npm run e2e:student   # 13 项：登录、周报数字自洽、差值符号、下周预估、导出 CSV、云端占比、降级文案、控制台无异常
 npm run e2e:teacher   # 9 项：班级汇总、匿名榜、无明细入口、4 人班静默
 npm run e2e:admin     # 7 项：科目与勋章规则、无补记入口
 ```
@@ -187,7 +189,7 @@ $env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
 
 ## 当前状态与已知缺口
 
-- 第 1、2、3 周功能与第 4 周 T4.1（下周预估）已完成，后端 121 条测试、前端 28 项页面检查全部通过；
+- 第 1、2、3 周功能与第 4 周 T4.1（下周预估）、T4.2（周报导出）已完成，后端 128 条测试、前端 29 项页面检查全部通过；
 - 第 2 周验收对账见 `docs/milestone-2-acceptance.md`，第 3 周见 `docs/milestone-3-acceptance.md`；
 - 合并记录：第 2 周的 7 个提交经 PR [#10](https://github.com/lmj070126/study-time-management/pull/10)
   （分支 `feat/week2-complete`，合并提交 `bb43896`）合并进 main；

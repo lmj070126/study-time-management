@@ -11,9 +11,12 @@ const report = ref(null)
 const ratio = ref(null)
 const forecast = ref(null)
 const loading = ref(false)
+const exporting = ref(false)
 const error = ref('')
 const cloudError = ref('')
 const forecastError = ref('')
+const exportError = ref('')
+const exportedAt = ref('')
 
 const auth = () => ({ headers: { Authorization: `Bearer ${props.token}` } })
 
@@ -106,6 +109,39 @@ async function loadForecast() {
   }
 }
 
+async function exportReport() {
+  if (exporting.value) return
+  exporting.value = true
+  exportError.value = ''
+  exportedAt.value = ''
+  try {
+    const response = await axios.get('/api/analytics/weekly-report/export', {
+      ...auth(),
+      responseType: 'blob',
+    })
+    const disposition = response.headers?.['content-disposition'] || ''
+    const matched = disposition.match(/filename="?([^";]+)"?/)
+    const filename = matched ? matched[1] : 'study-weekly-report.csv'
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    exportedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  } catch (err) {
+    if (err.response?.status === 401) {
+      emit('unauthorized')
+      return
+    }
+    exportError.value = '导出失败，请稍后重试。'
+  } finally {
+    exporting.value = false
+  }
+}
+
 onMounted(() => {
   loadReport()
   loadForecast()
@@ -120,12 +156,19 @@ onMounted(() => {
         <h2>我的学习周报</h2>
         <p>本周与上周的本人学习时长对比，数据范围仅限当前登录账号。</p>
       </div>
-      <button class="refresh" type="button" :disabled="loading" @click="loadReport">
-        {{ loading ? '加载中...' : '刷新周报' }}
-      </button>
+      <div class="header-actions">
+        <span v-if="exportedAt" class="export-hint">已导出 {{ exportedAt }}</span>
+        <button class="export" type="button" :disabled="exporting" @click="exportReport">
+          {{ exporting ? '导出中...' : '导出 CSV' }}
+        </button>
+        <button class="refresh" type="button" :disabled="loading" @click="loadReport">
+          {{ loading ? '加载中...' : '刷新周报' }}
+        </button>
+      </div>
     </header>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="exportError" class="error" role="alert">{{ exportError }}</p>
     <p v-if="loading && !report" class="loading" role="status">正在读取本人学习记录...</p>
 
     <template v-if="report">
@@ -246,6 +289,10 @@ onMounted(() => {
 .weekly-header p{margin:0;color:#8994ab;font-size:14px}
 .refresh{flex-shrink:0;padding:10px 16px;border:1px solid #dde4f2;background:white;border-radius:10px;color:#485b81;cursor:pointer}
 .refresh:disabled{opacity:.5;cursor:wait}
+.header-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.export{padding:10px 16px;border:1px solid #5269cb;background:#5269cb;border-radius:10px;color:white;cursor:pointer;font-weight:600}
+.export:disabled{opacity:.6;cursor:wait}
+.export-hint{font-size:11px;color:#237a5c}
 .error{padding:12px 15px;border-radius:10px;background:#fff1f1;color:#9e3249}
 .loading{color:#687893;padding:28px 0}
 .scope-banner{display:flex;align-items:flex-start;gap:14px;margin:20px 0 18px;padding:16px 18px;border-radius:14px;background:#f3f8ff;border:1px solid #dce9ff}
