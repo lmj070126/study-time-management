@@ -4,6 +4,7 @@ The source of credited study minutes is study_records, not focus_sessions.
 Records are attributed to the local calendar day of their start time.
 """
 
+import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Mapping
@@ -152,6 +153,80 @@ def build_weekly_report(
             round(diff * 100 / previous["minutes"], 1) if previous["minutes"] else None
         ),
         "trend": "up" if diff > 0 else "down" if diff < 0 else "flat",
+    }
+
+
+def _round_half_up(value: float) -> int:
+    """四舍五入取整。
+
+    内置 round() 是银行家舍入（100.5 → 100、101.5 → 102），与需求的
+    「四舍五入」不一致，因此这里显式做 half-up。
+    """
+    return int(math.floor(value + 0.5))
+
+
+def complete_week_windows(
+    today_local: date, weeks: int = 4
+) -> list[tuple[date, date]]:
+    """最近 N 个已结束完整周的窗口，由远到近排列。
+
+    本周是进行中的周，一律不计入；N=4 时返回「上上周、上周、前两周、前三周」
+    的逆序即为第三个参数，实际含义是 relative -4 到 relative -1。
+    """
+    if weeks <= 0:
+        raise ValueError("weeks must be positive")
+    current_start, _ = week_window(today_local)
+    return [
+        (
+            current_start - timedelta(days=7 * offset),
+            current_start - timedelta(days=7 * (offset - 1)),
+        )
+        for offset in range(weeks, 0, -1)
+    ]
+
+
+def build_forecast(
+    *,
+    today_local: date,
+    records: Iterable[Mapping],
+    weeks: int = 4,
+) -> dict:
+    """下周预估 = 最近 N 个已结束完整周的平均分钟，四舍五入取整（T4.1）。
+
+    只取完整周：即使调用方把本周（进行中）的记录一起传进来，窗口也不覆盖本周，
+    因此本周分钟对预估值没有影响。较上周差值 = 预估 − 最近一个完整周的分钟。
+    """
+    current_start, current_end = week_window(today_local)
+    week_items = []
+    for start, end in complete_week_windows(today_local, weeks):
+        totals = _window_totals(records, start, end)
+        week_items.append(
+            {
+                "start_date": start.isoformat(),
+                "end_date": (end - timedelta(days=1)).isoformat(),
+                "minutes": totals["minutes"],
+                "sessions": totals["sessions"],
+            }
+        )
+
+    average = sum(item["minutes"] for item in week_items) / len(week_items)
+    forecast_minutes = _round_half_up(average)
+    last_week_minutes = week_items[-1]["minutes"]
+    current_totals = _window_totals(records, current_start, current_end)
+
+    return {
+        "timezone": "UTC+08:00",
+        "weeks": week_items,
+        "average_minutes": round(average, 2),
+        "forecast_minutes": forecast_minutes,
+        "diff_vs_last_week": forecast_minutes - last_week_minutes,
+        "current_week": {
+            "start_date": current_start.isoformat(),
+            "end_date": (current_end - timedelta(days=1)).isoformat(),
+            "minutes": current_totals["minutes"],
+            "sessions": current_totals["sessions"],
+            "included": False,
+        },
     }
 
 

@@ -1,9 +1,11 @@
 """Student-only analytics sourced from recorded, completed study sessions."""
 
+import csv
+import io
 import logging
 from datetime import datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from .analytics_metrics import (
     UTC_PLUS_8,
+    build_forecast,
     build_overview,
     build_weekly_report,
     subject_totals,
@@ -173,6 +176,150 @@ def weekly_report(
     )
     report["scope"] = "self"
     return report
+
+
+@router.get("/forecast")
+def forecast(
+    user=Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    """下周预估（T4.1）：最近 4 个已结束完整周的平均分钟，四舍五入取整。
+
+    只取完整周，本周（进行中）的分钟不参与；较上周差值 = 预估 − 最近完整周。
+    查询范围多带一个本周窗口，仅用于把「本周不计入」的证据返回给页面，
+    计算本身由 build_forecast 的周窗口决定。只查当前登录学生本人记录。
+    """
+    today = datetime.now(UTC_PLUS_8).date()
+    current_start, current_end = week_window(today)
+    weeks = 4
+    start = current_start - timedelta(days=7 * weeks)
+
+    start_local = datetime.combine(start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(current_end, time.min, tzinfo=UTC_PLUS_8)
+    utc_start = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    utc_end = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    uid = user["id"]
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT r.student_id, r.subject_id, r.started_at, r.minutes
+                FROM study_records AS r
+                WHERE r.student_id = :uid
+                  AND r.started_at >= :utc_start
+                  AND r.started_at < :utc_end
+                ORDER BY r.started_at, r.id
+            """),
+            {"uid": uid, "utc_start": utc_start, "utc_end": utc_end},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="预估暂不可用") from exc
+
+    result = build_forecast(today_local=today, records=rows, weeks=weeks)
+    result["scope"] = "self"
+    return result
+
+
+def _render_weekly_csv(*, username: str, today, forecast: dict, weekly: dict) -> str:
+    """把预估与周报数据渲染成 CSV 文本（与页面同一份计算结果）。"""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    current_week = weekly["current_week"]
+    previous_week = weekly["previous_week"]
+
+    writer.writerow(["学生学习时间周报（仅本人数据）"])
+    writer.writerow(["学生账号", username])
+    writer.writerow(["导出日期", today.isoformat()])
+    writer.writerow(["时区", "Asia/Shanghai（UTC+08:00）"])
+    writer.writerow(["周口径", "周一 00:00 起算；本周进行中，不计入下周预估"])
+    writer.writerow([])
+
+    writer.writerow(["一、本周与上周"])
+    writer.writerow(["区间", "起始日期", "结束日期", "分钟数", "专注次数"])
+    writer.writerow(
+        ["本周（进行中）", current_week["start_date"], current_week["end_date"],
+         current_week["minutes"], current_week["sessions"]]
+    )
+    writer.writerow(
+        ["上周（完整）", previous_week["start_date"], previous_week["end_date"],
+         previous_week["minutes"], previous_week["sessions"]]
+    )
+    writer.writerow(["差值（本周 − 上周）", "", "", weekly["diff_minutes"], ""])
+    writer.writerow([])
+
+    writer.writerow(["二、最近 4 个完整周"])
+    writer.writerow(["序号", "起始日期", "结束日期", "分钟数", "专注次数"])
+    for index, week in enumerate(forecast["weeks"], start=1):
+        writer.writerow(
+            [index, week["start_date"], week["end_date"], week["minutes"], week["sessions"]]
+        )
+    writer.writerow(
+        ["4 周合计", "", "", sum(item["minutes"] for item in forecast["weeks"]), ""]
+    )
+    writer.writerow(["4 周平均", "", "", forecast["average_minutes"], ""])
+    writer.writerow([])
+
+    writer.writerow(["三、下周预估"])
+    writer.writerow(["预估值（4 周平均四舍五入）", forecast["forecast_minutes"]])
+    writer.writerow(["最近完整周（上周）分钟", forecast["weeks"][-1]["minutes"]])
+    writer.writerow(["较上周差值（预估值 − 上周）", forecast["diff_vs_last_week"]])
+    writer.writerow(["本周进行中分钟（不计入预估）", forecast["current_week"]["minutes"]])
+    writer.writerow([])
+
+    writer.writerow(["备注", "本文件只含当前登录学生本人数据，不含同班其他同学的分钟数。"])
+    return buffer.getvalue()
+
+
+@router.get("/weekly-report/export")
+def weekly_report_export(
+    user=Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    """导出本人周报（T4.2）：4 周分钟、预估值、较上周差值，与页面同一数据源。
+
+    只查当前登录学生本人；4 人班学生即使班级人数不足 5 人也可下载本人数据。
+    CSV 带 UTF-8 BOM，Excel 直接打开不乱码。
+    """
+    today = datetime.now(UTC_PLUS_8).date()
+    current_start, current_end = week_window(today)
+    weeks = 4
+    start = current_start - timedelta(days=7 * weeks)
+
+    start_local = datetime.combine(start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(current_end, time.min, tzinfo=UTC_PLUS_8)
+    utc_start = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    utc_end = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    uid = user["id"]
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT r.student_id, r.subject_id, r.started_at, r.minutes
+                FROM study_records AS r
+                WHERE r.student_id = :uid
+                  AND r.started_at >= :utc_start
+                  AND r.started_at < :utc_end
+                ORDER BY r.started_at, r.id
+            """),
+            {"uid": uid, "utc_start": utc_start, "utc_end": utc_end},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="导出暂不可用") from exc
+
+    forecast = build_forecast(today_local=today, records=rows, weeks=weeks)
+    weekly = build_weekly_report(
+        today_local=today, current_records=rows, previous_records=rows
+    )
+    csv_text = _render_weekly_csv(
+        username=user["username"], today=today, forecast=forecast, weekly=weekly
+    )
+
+    filename = f"study-weekly-report-{user['username']}-{today.isoformat()}.csv"
+    return Response(
+        content=("\ufeff" + csv_text).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _warn_if_mismatch(student_id: int, cloud_subjects: list, local_subjects: list) -> None:

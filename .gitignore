@@ -17,3 +17,6 @@ frontend/e2e/artifacts/
 frontend/dev.log
 cloud/subject_ratio/.deployed.json
 cloud/daily_scan/.deployed.json
+
+# 本地密码参考，禁止提交
+账密.md

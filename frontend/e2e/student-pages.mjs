@@ -28,6 +28,16 @@ const BASE = process.env.E2E_BASE || 'http://127.0.0.1:5173'
 const USER = process.env.E2E_USER || 'demo6_s03'
 const PASSWORD = process.env.E2E_PASSWORD
 
+// 下载完成后再关浏览器时，Chromium 会补发 TargetClosedError；
+// 它不代表检查失败，吞掉即可，避免"全部通过但退出码 1"。
+process.on('unhandledRejection', (reason) => {
+  if (reason && (reason.name === 'TargetClosedError' || /Target page, context or browser has been closed/.test(String(reason)))) {
+    return
+  }
+  console.error('未处理的异常：', reason)
+  process.exit(1)
+})
+
 const steps = []
 function ok(label) {
   steps.push(label)
@@ -39,7 +49,8 @@ function setMode(mode) {
 }
 
 async function cardNumbers(page) {
-  const values = await page.locator('.weekly .week-card strong').allInnerTexts()
+  // 只取顶部「本周 / 上周 / 差值」三张卡，避免把下周预估区块里的 4 周卡片算进来
+  const values = await page.locator('.weekly > .week-grid .week-card strong').allInnerTexts()
   return values.map((text) => Number.parseInt(text.replace(/[^\d-]/g, ''), 10))
 }
 
@@ -95,6 +106,41 @@ async function run() {
     else if (diff < 0) assert.match(diffText, /^-/)
     ok(`差值符号正确：${diffText.replace(/\s+/g, '')}`)
 
+    // ---- 下周预估（T4.1）----
+    const forecastPanel = page.locator('.weekly .forecast-panel')
+    await forecastPanel.waitFor({ timeout: 15000 })
+    // 预估是异步拉取的：等 4 周卡片真正渲染出来，再读数字
+    await page.locator('.weekly .forecast-panel .week-card strong').first().waitFor({ timeout: 15000 })
+    const forecastText = await forecastPanel.innerText()
+    assert.match(forecastText, /下周学习分钟预估/)
+    const weekTexts = await page.locator('.weekly .forecast-panel .week-card strong').allInnerTexts()
+    const weekMinutes = weekTexts.map((text) => Number.parseInt(text.replace(/[^\d]/g, ''), 10))
+    assert.equal(weekMinutes.length, 4, `应列出 4 个完整周，实际 ${weekMinutes.length}`)
+    const expectedForecast = Math.floor(weekMinutes.reduce((a, b) => a + b, 0) / 4 + 0.5)
+    const shownForecastText = await page.locator('.weekly .forecast-number strong').innerText()
+    const shownForecast = Number.parseInt(shownForecastText.replace(/[^\d]/g, ''), 10)
+    assert.equal(shownForecast, expectedForecast,
+      `预估应等于 4 周 [${weekMinutes}] 平均值四舍五入 = ${expectedForecast}`)
+    assert.match(forecastText, /不计入预估/, '页面必须声明本周不计入预估')
+    ok(`下周预估 ${shownForecast} 分钟 = 4 周 [${weekMinutes}] 平均四舍五入`)
+    await page.screenshot({ path: path.join(ARTIFACTS, 'weekly-forecast.png'), fullPage: true })
+
+    // ---- 周报导出（T4.2）----
+    const exportPath = path.join(ARTIFACTS, 'weekly-report-export.csv')
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20000 }),
+      page.getByRole('button', { name: /导出 CSV/ }).click(),
+    ])
+    await download.saveAs(exportPath)
+    const csvText = fs.readFileSync(exportPath, 'utf8')
+    assert.match(csvText, /学生学习时间周报（仅本人数据）/)
+    assert.match(csvText, /二、最近 4 个完整周/)
+    assert.match(csvText, new RegExp(`预估值（4 周平均四舍五入）,${shownForecast}`),
+      `CSV 预估值应与页面一致（${shownForecast}）`)
+    const csvWeekLines = csvText.split(/\r?\n/).filter((line) => /^\d,20\d{2}-/.test(line))
+    assert.equal(csvWeekLines.length, 4, `CSV 应含 4 个完整周，实际 ${csvWeekLines.length}`)
+    ok(`导出 CSV 含 4 周分钟与预估值 ${shownForecast}，与页面一致`)
+
     const ratioPanel = page.locator('.weekly .ratio-panel')
     assert.doesNotMatch(await ratioPanel.innerText(), /统计暂不可用/)
     const ratioText = await ratioPanel.innerText()
@@ -146,12 +192,27 @@ async function run() {
     console.log(`截图：${ARTIFACTS}`)
   } finally {
     setMode('ok')
-    await browser.close()
+    try {
+      await page.close()
+    } catch {
+      // 页面可能已随浏览器关闭
+    }
+    try {
+      await browser.close()
+    } catch {
+      // 关闭竞态忽略，不影响检查结论
+    }
   }
 }
 
-run().catch((err) => {
-  setMode('ok')
-  console.error('\n失败：', err.message)
-  process.exit(1)
-})
+run()
+  .then(() => {
+    // Chromium 关闭后仍可能补发 TargetClosedError，直接以成功状态退出，
+    // 避免"检查全过但退出码 1"被 CI 误判。
+    process.exit(0)
+  })
+  .catch((err) => {
+    setMode('ok')
+    console.error('\n失败：', err.message)
+    process.exit(1)
+  })
