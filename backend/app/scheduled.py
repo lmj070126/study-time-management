@@ -142,10 +142,9 @@ def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> t
             continue
         result = db.execute(
             text("""
-                INSERT INTO user_badges
+                INSERT IGNORE INTO user_badges
                     (student_id, badge_rule_id, streak_start_date, streak_end_date)
                 VALUES (:uid, :rid, :start, :end)
-                ON DUPLICATE KEY UPDATE id = id
             """),
             {
                 "uid": int(item["student_key"]),
@@ -154,6 +153,10 @@ def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> t
                 "end": as_of,
             },
         )
+        # INSERT IGNORE 的 rowcount 语义明确：1=真正插入，0=唯一键已存在被忽略。
+        # 早期版本用 ON DUPLICATE KEY UPDATE id = id，并发下 MySQL 对"更新为相同值"
+        # 的 affected-rows 不稳定（实测两个并发请求都报 1，虽然库里只有一条），
+        # 会让 summary.inserted 虚报，故改为 INSERT IGNORE。
         if result.rowcount == 1:
             inserted += 1
         else:

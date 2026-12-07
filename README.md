@@ -132,6 +132,7 @@ docs/        各模块规则、接口契约、验收记录
 |---|---|---|
 | T4.1 | 下周预估：最近 4 个已结束完整周的平均分钟，四舍五入取整；只取完整周，本周进行中的分钟不计入；页面列出 4 周分钟、预估值与较上周差值 | `backend/app/analytics_metrics.py`、`backend/app/analytics.py`、`StudentWeeklyReport.vue` |
 | T4.2 | 个人周报导出：CSV 含本周/上周、4 个完整周、预估值与较上周差值，与页面同一份数据源；仅本人，4 人班学生也可下载 | `backend/app/analytics.py`、`StudentWeeklyReport.vue` |
+| T4.3 | 十组以上验收用例与并发专项：定时/手工同时触发、云函数超时降级、两学生并发结束；修复并发扫描 `summary.inserted` 虚报（`ON DUPLICATE KEY UPDATE` → `INSERT IGNORE`） | `tests/test_week4_concurrency.py`、`backend/app/scheduled.py`、`docs/week4-test-cases.md` |
 
 新增接口：
 
@@ -140,7 +141,7 @@ docs/        各模块规则、接口契约、验收记录
 | GET | `/api/analytics/forecast` | 学生本人 | 4 个完整周分钟、预估值、较上周差值；教师与管理员 403 |
 | GET | `/api/analytics/weekly-report/export` | 学生本人 | 下载本人周报 CSV（UTF-8 BOM）；教师与管理员 403 |
 
-规则与实测数字见 `docs/week4-forecast.md`、`docs/week4-export.md`。
+规则与实测数字见 `docs/week4-forecast.md`、`docs/week4-export.md`、`docs/week4-test-cases.md`。
 
 ## 测试
 
@@ -151,7 +152,7 @@ $env:DEMO_PASSWORD = "<种子账号密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-当前结果：128 条通过，约 136 秒（含两条并发慢测试）。
+当前结果：133 条通过，约 207 秒（含两条并发慢测试与 65 秒专注等待）。
 
 前端页面自动化（需要 dev server 与 API）：
 
@@ -189,7 +190,7 @@ $env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
 
 ## 当前状态与已知缺口
 
-- 第 1、2、3 周功能与第 4 周 T4.1（下周预估）、T4.2（周报导出）已完成，后端 128 条测试、前端 29 项页面检查全部通过；
+- 第 1、2、3 周功能与第 4 周 T4.1–T4.3 已完成，后端 133 条测试、前端 29 项页面检查全部通过；
 - 第 2 周验收对账见 `docs/milestone-2-acceptance.md`，第 3 周见 `docs/milestone-3-acceptance.md`；
 - 合并记录：第 2 周的 7 个提交经 PR [#10](https://github.com/lmj070126/study-time-management/pull/10)
   （分支 `feat/week2-complete`，合并提交 `bb43896`）合并进 main；
