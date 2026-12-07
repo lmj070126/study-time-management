@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from .analytics_metrics import (
     UTC_PLUS_8,
+    build_forecast,
     build_overview,
     build_weekly_report,
     subject_totals,
@@ -173,6 +174,48 @@ def weekly_report(
     )
     report["scope"] = "self"
     return report
+
+
+@router.get("/forecast")
+def forecast(
+    user=Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    """下周预估（T4.1）：最近 4 个已结束完整周的平均分钟，四舍五入取整。
+
+    只取完整周，本周（进行中）的分钟不参与；较上周差值 = 预估 − 最近完整周。
+    查询范围多带一个本周窗口，仅用于把「本周不计入」的证据返回给页面，
+    计算本身由 build_forecast 的周窗口决定。只查当前登录学生本人记录。
+    """
+    today = datetime.now(UTC_PLUS_8).date()
+    current_start, current_end = week_window(today)
+    weeks = 4
+    start = current_start - timedelta(days=7 * weeks)
+
+    start_local = datetime.combine(start, time.min, tzinfo=UTC_PLUS_8)
+    end_local = datetime.combine(current_end, time.min, tzinfo=UTC_PLUS_8)
+    utc_start = start_local.astimezone(timezone.utc).replace(tzinfo=None)
+    utc_end = end_local.astimezone(timezone.utc).replace(tzinfo=None)
+    uid = user["id"]
+
+    try:
+        rows = db.execute(
+            text("""
+                SELECT r.student_id, r.subject_id, r.started_at, r.minutes
+                FROM study_records AS r
+                WHERE r.student_id = :uid
+                  AND r.started_at >= :utc_start
+                  AND r.started_at < :utc_end
+                ORDER BY r.started_at, r.id
+            """),
+            {"uid": uid, "utc_start": utc_start, "utc_end": utc_end},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="预估暂不可用") from exc
+
+    result = build_forecast(today_local=today, records=rows, weeks=weeks)
+    result["scope"] = "self"
+    return result
 
 
 def _warn_if_mismatch(student_id: int, cloud_subjects: list, local_subjects: list) -> None:

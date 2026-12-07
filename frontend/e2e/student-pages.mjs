@@ -39,7 +39,8 @@ function setMode(mode) {
 }
 
 async function cardNumbers(page) {
-  const values = await page.locator('.weekly .week-card strong').allInnerTexts()
+  // 只取顶部「本周 / 上周 / 差值」三张卡，避免把下周预估区块里的 4 周卡片算进来
+  const values = await page.locator('.weekly > .week-grid .week-card strong').allInnerTexts()
   return values.map((text) => Number.parseInt(text.replace(/[^\d-]/g, ''), 10))
 }
 
@@ -94,6 +95,23 @@ async function run() {
     if (diff > 0) assert.match(diffText, /^\+/)
     else if (diff < 0) assert.match(diffText, /^-/)
     ok(`差值符号正确：${diffText.replace(/\s+/g, '')}`)
+
+    // ---- 下周预估（T4.1）----
+    const forecastPanel = page.locator('.weekly .forecast-panel')
+    await forecastPanel.waitFor({ timeout: 15000 })
+    const forecastText = await forecastPanel.innerText()
+    assert.match(forecastText, /下周学习分钟预估/)
+    const weekTexts = await page.locator('.weekly .forecast-panel .week-card strong').allInnerTexts()
+    const weekMinutes = weekTexts.map((text) => Number.parseInt(text.replace(/[^\d]/g, ''), 10))
+    assert.equal(weekMinutes.length, 4, `应列出 4 个完整周，实际 ${weekMinutes.length}`)
+    const expectedForecast = Math.floor(weekMinutes.reduce((a, b) => a + b, 0) / 4 + 0.5)
+    const shownForecastText = await page.locator('.weekly .forecast-number strong').innerText()
+    const shownForecast = Number.parseInt(shownForecastText.replace(/[^\d]/g, ''), 10)
+    assert.equal(shownForecast, expectedForecast,
+      `预估应等于 4 周 [${weekMinutes}] 平均值四舍五入 = ${expectedForecast}`)
+    assert.match(forecastText, /不计入预估/, '页面必须声明本周不计入预估')
+    ok(`下周预估 ${shownForecast} 分钟 = 4 周 [${weekMinutes}] 平均四舍五入`)
+    await page.screenshot({ path: path.join(ARTIFACTS, 'weekly-forecast.png'), fullPage: true })
 
     const ratioPanel = page.locator('.weekly .ratio-panel')
     assert.doesNotMatch(await ratioPanel.innerText(), /统计暂不可用/)

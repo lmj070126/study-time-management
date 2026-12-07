@@ -9,9 +9,11 @@ const emit = defineEmits(['unauthorized'])
 
 const report = ref(null)
 const ratio = ref(null)
+const forecast = ref(null)
 const loading = ref(false)
 const error = ref('')
 const cloudError = ref('')
+const forecastError = ref('')
 
 const auth = () => ({ headers: { Authorization: `Bearer ${props.token}` } })
 
@@ -32,6 +34,26 @@ const diffSentence = computed(() => {
   if (value < 0) return `本周比上周少学 ${Math.abs(value)} 分钟。`
   return '本周与上周总分钟持平。'
 })
+
+const forecastDiffText = computed(() => {
+  const value = forecast.value?.diff_vs_last_week
+  if (value == null) return '—'
+  return value > 0 ? `+${value} 分钟` : `${value} 分钟`
+})
+const forecastDiffTone = computed(() => {
+  const value = forecast.value?.diff_vs_last_week
+  if (value == null || value === 0) return 'flat'
+  return value > 0 ? 'up' : 'down'
+})
+const lastCompleteWeek = computed(() => {
+  const weeks = forecast.value?.weeks
+  return weeks && weeks.length ? weeks[weeks.length - 1] : null
+})
+
+function shortDate(isoDate) {
+  // "2026-11-09" -> "11-09"，四张周卡并排时更紧凑
+  return String(isoDate || '').slice(5)
+}
 
 async function loadReport() {
   if (loading.value || !props.token) return
@@ -69,7 +91,25 @@ async function loadRatio() {
   }
 }
 
-onMounted(loadReport)
+async function loadForecast() {
+  forecastError.value = ''
+  forecast.value = null
+  try {
+    const response = await axios.get('/api/analytics/forecast', auth())
+    forecast.value = response.data
+  } catch (err) {
+    if (err.response?.status === 401) {
+      emit('unauthorized')
+      return
+    }
+    forecastError.value = '预估暂不可用'
+  }
+}
+
+onMounted(() => {
+  loadReport()
+  loadForecast()
+})
 </script>
 
 <template>
@@ -144,9 +184,55 @@ onMounted(loadReport)
         <div v-else class="empty">正在读取云端占比...</div>
       </article>
 
+      <article class="forecast-panel">
+        <div class="panel-heading">
+          <div>
+            <h3>下周学习分钟预估</h3>
+            <p>取最近 4 个已结束完整周的平均值，四舍五入取整；本周进行中的分钟不计入</p>
+          </div>
+          <span v-if="forecast">较上周 {{ forecastDiffText }}</span>
+        </div>
+        <div v-if="forecastError" class="empty warning">
+          <strong>{{ forecastError }}</strong>
+          <small>预估依赖本人历史记录，请稍后刷新重试。</small>
+        </div>
+        <template v-else-if="forecast">
+          <div class="forecast-summary">
+            <div class="forecast-number">
+              <span>下周预估</span>
+              <strong>{{ forecast.forecast_minutes }}<small>分钟</small></strong>
+              <em>4 周平均 {{ forecast.average_minutes }} 分钟（四舍五入）</em>
+            </div>
+            <div class="forecast-delta" :class="`delta-${forecastDiffTone}`">
+              <span>较上周{{ lastCompleteWeek ? `（${lastCompleteWeek.minutes} 分钟）` : '' }}</span>
+              <strong>{{ forecastDiffText }}</strong>
+              <em>
+                本周进行中 {{ forecast.current_week.minutes }} 分钟，
+                {{ forecast.current_week.included ? '已计入' : '不计入预估' }}
+              </em>
+            </div>
+          </div>
+          <div class="week-grid week-grid-four">
+            <article
+              v-for="(week, index) in forecast.weeks"
+              :key="week.start_date"
+              class="week-card"
+            >
+              <span class="week-label">
+                {{ index === forecast.weeks.length - 1 ? '上周（完整）' : `第 ${index + 1} 个完整周` }}
+              </span>
+              <strong>{{ week.minutes }}<small>分钟</small></strong>
+              <p class="week-range">{{ shortDate(week.start_date) }} ~ {{ shortDate(week.end_date) }}</p>
+              <em>{{ week.sessions }} 次专注</em>
+            </article>
+          </div>
+        </template>
+        <div v-else class="empty">正在计算下周预估...</div>
+      </article>
+
       <p class="footnote">
         周窗口按 Asia/Shanghai 周一 00:00 起算；本周为进行中的周，数字会随新记录变化。
-        导出与下载功能属于第 4 周任务，本页只做查询与展示。
+        下周预估只取已结束的 4 个完整周，本周数据不计入。
       </p>
     </template>
   </section>
@@ -189,7 +275,19 @@ onMounted(loadReport)
 .empty.warning{padding:30px 14px;background:#fff8ef;border:1px solid #ffe4c4;border-radius:12px;color:#a5672a;text-align:left}
 .empty.warning strong{display:block;font-size:15px;margin-bottom:8px}
 .empty.warning small{color:#a88055;font-size:11px}
+.forecast-panel{margin-top:18px;padding:23px;border:1px solid #e8edf5;border-radius:16px;background:linear-gradient(160deg,#fbfcff,#f5f8ff)}
+.forecast-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0 18px}
+.forecast-number,.forecast-delta{padding:18px 20px;border-radius:14px;background:white;border:1px solid #e6ecf8;display:grid;gap:6px;min-width:0}
+.forecast-number>span,.forecast-delta>span{font-size:12px;color:#7c89a2}
+.forecast-number strong{font-size:34px;font-weight:800;letter-spacing:-1.5px;color:#24345d}
+.forecast-number strong small{font-size:12px;color:#93a0b6;font-weight:500;letter-spacing:0;margin-left:4px}
+.forecast-number em,.forecast-delta em{font-style:normal;font-size:11px;color:#9aa6ba}
+.forecast-delta strong{font-size:28px;font-weight:800;color:#4a5a80;letter-spacing:-1px}
+.forecast-delta.delta-up strong{color:#237a5c}
+.forecast-delta.delta-down strong{color:#b4485f}
+.week-grid-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.forecast-panel .week-range{white-space:nowrap}
 .footnote{margin:20px 0 0;font-size:11px;color:#9aa6ba;line-height:1.8}
-@media(max-width:1000px){.week-grid{grid-template-columns:1fr}}
+@media(max-width:1000px){.week-grid{grid-template-columns:1fr}.week-grid-four{grid-template-columns:repeat(2,minmax(0,1fr))}.forecast-summary{grid-template-columns:1fr}}
 @media(max-width:600px){.weekly{padding:18px;margin:16px auto}.weekly-header{align-items:flex-start}.weekly-header h2{font-size:23px}.week-card{padding:16px}.ratio-panel{padding:16px}}
 </style>
