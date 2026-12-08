@@ -45,7 +45,7 @@ const badgeHint = computed(() => {
   const progress = badgeProgress.value
   if (!progress) return ''
   if (progress.streak_days === 0) {
-    return '今天还没有学习记录，连续计数从 0 开始；连续 7 天可获勋章'
+    return '今天还没有学习记录，连续天数从 0 开始；连续 7 天可获勋章'
   }
   return `当前连续 ${progress.streak_days} 天，满 ${progress.required_days} 天可获勋章`
 })
@@ -151,7 +151,7 @@ async function refreshAnalytics() {
     if (err.response?.status === 403) {
       error.value = '此页面仅对学生账号开放。'
     } else {
-      error.value = '无法获取学习分析，请确认 FastAPI 服务及数据库连接正常。'
+      error.value = '暂时无法加载学习分析，请稍后重试。'
     }
   } finally {
     loading.value = false
@@ -167,7 +167,7 @@ onMounted(refreshAnalytics)
       <div>
         <span class="eyebrow">LEARNING INSIGHTS</span>
         <h2>我的学习数据</h2>
-        <p>依据真实学习记录生成，统计范围为最近7个自然日（含今天）。</p>
+        <p>根据你的专注记录，统计最近 7 个自然日（含今天）。</p>
       </div>
       <button class="refresh" :disabled="loading" @click="refreshAnalytics">
         {{ loading ? '加载中...' : '刷新统计' }}
@@ -175,7 +175,7 @@ onMounted(refreshAnalytics)
     </header>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="loading && !data" class="loading" role="status">正在读取真实学习数据...</p>
+    <p v-if="loading && !data" class="loading" role="status">正在加载学习数据...</p>
 
     <template v-if="data && summary">
       <p class="period">
@@ -219,13 +219,13 @@ onMounted(refreshAnalytics)
           <span class="metric-icon">✦</span>
           <span class="metric-label">平均效率自评</span>
           <strong>{{ summary.week_avg_rating == null ? '—' : `${summary.week_avg_rating} / 5` }}</strong>
-          <small>每次专注等权计算</small>
+          <small>按每次专注的平均值计算</small>
         </div>
         <div class="metric-card">
           <span class="metric-icon">↗</span>
           <span class="metric-label">连续学习天数</span>
           <strong>{{ summary.streak_days }} 天</strong>
-          <small>按有专注记录的自然日计算</small>
+          <small>按有记录的日期计算</small>
         </div>
       </div>
 
@@ -244,7 +244,7 @@ onMounted(refreshAnalytics)
               <span>{{ day.label }}</span>
             </div>
           </div>
-          <p class="chart-hint">按专注开始时所属的 UTC+8 自然日归档。</p>
+          <p class="chart-hint">按北京时间自然日统计。</p>
         </article>
 
         <article class="chart-panel">
@@ -254,7 +254,7 @@ onMounted(refreshAnalytics)
           </div>
           <div v-if="cloudError" class="empty warning">
             <strong>{{ cloudError }}</strong>
-            <small>云函数超时或不可用时不展示任何替代数字，稍后可重新加载。</small>
+            <small>统计服务暂时不可用，请稍后重新加载。</small>
           </div>
           <div v-else-if="subjects.length" class="subjects">
             <div v-for="subject in subjects" :key="subject.subject_id" class="subject-row">
@@ -266,7 +266,7 @@ onMounted(refreshAnalytics)
                 <div class="subject-fill" :style="{ width: `${subject.percentage}%` }"></div>
               </div>
             </div>
-            <p class="chart-hint">占比由华为云函数返回（总分钟 {{ cloudRatio.total_minutes }}），本地同规则结果仅用于比对报警。</p>
+            <p class="chart-hint">科目占比由云端计算，总时长 {{ cloudRatio.total_minutes }} 分钟。</p>
           </div>
           <div v-else class="empty">本周暂无科目学习记录</div>
         </article>
@@ -292,7 +292,7 @@ onMounted(refreshAnalytics)
             <div class="rating-dates"><span v-for="day in chartDays" :key="day.date">{{ day.label }}</span></div>
           </div>
           <div v-else class="empty">本周暂无效率评分记录</div>
-          <p class="chart-hint">无记录日期不补零分，也不跨缺失日期连线。</p>
+          <p class="chart-hint">仅展示有记录的日期。</p>
         </article>
 
         <article class="chart-panel completion-panel">
@@ -305,7 +305,7 @@ onMounted(refreshAnalytics)
             <div :style="{ width: `${summary.task_completion_rate}%` }"></div>
           </div>
           <p>已完成 {{ summary.task_done }} / {{ summary.task_total }} 项任务</p>
-          <small>取消的任务不计入分母；任务完成不等于专注时间。</small>
+          <small>已取消的任务不计入统计。</small>
         </article>
       </div>
 
@@ -314,7 +314,7 @@ onMounted(refreshAnalytics)
         <div>
           <h3>学习建议</h3>
           <p>{{ advice }}</p>
-          <small>基于本周指标的透明规则建议，不代表 AI 预测或医学评估。</small>
+          <small>根据本周学习数据给出的参考建议。</small>
         </div>
       </section>
 

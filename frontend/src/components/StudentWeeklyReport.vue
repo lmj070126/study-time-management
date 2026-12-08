@@ -72,7 +72,7 @@ async function loadReport() {
     }
     error.value = err.response?.status === 403
       ? '周报仅对学生账号开放。'
-      : '暂时无法获取周报，请检查后端服务后重试。'
+      : '暂时无法加载周报，请稍后重试。'
   } finally {
     loading.value = false
   }
@@ -154,7 +154,7 @@ onMounted(() => {
       <div>
         <span class="eyebrow">WEEKLY REPORT</span>
         <h2>我的学习周报</h2>
-        <p>本周与上周的本人学习时长对比，数据范围仅限当前登录账号。</p>
+        <p>本周与上周的学习时长对比，仅统计你本人的记录。</p>
       </div>
       <div class="header-actions">
         <span v-if="exportedAt" class="export-hint">已导出 {{ exportedAt }}</span>
@@ -169,14 +169,14 @@ onMounted(() => {
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="exportError" class="error" role="alert">{{ exportError }}</p>
-    <p v-if="loading && !report" class="loading" role="status">正在读取本人学习记录...</p>
+    <p v-if="loading && !report" class="loading" role="status">正在加载周报数据...</p>
 
     <template v-if="report">
       <div class="scope-banner">
         <span aria-hidden="true">◈</span>
         <div>
           <strong>仅本人数据</strong>
-          <p>本页只查询你本人名下已完成的专注记录，不含同班任何其他同学的分钟数。</p>
+          <p>仅统计你本人已完成的专注记录，不含同班其他同学。</p>
         </div>
       </div>
 
@@ -206,13 +206,13 @@ onMounted(() => {
         <div class="panel-heading">
           <div>
             <h3>本周科目时间占比</h3>
-            <p>由云端函数计算，页面只展示云端返回值</p>
+            <p>科目占比由云端计算</p>
           </div>
           <span v-if="!cloudError && ratio">{{ ratio.total_minutes }} 分钟</span>
         </div>
         <div v-if="cloudError" class="empty warning">
           <strong>{{ cloudError }}</strong>
-          <small>云函数超时或不可用时不展示替代数字，请稍后刷新。</small>
+          <small>统计服务暂时不可用，请稍后刷新。</small>
         </div>
         <div v-else-if="ratio && ratio.subjects.length" class="ratio-list">
           <div v-for="item in ratio.subjects" :key="item.subject_id" class="ratio-row">
@@ -224,14 +224,14 @@ onMounted(() => {
           </div>
         </div>
         <div v-else-if="ratio" class="empty">本周暂无科目学习记录</div>
-        <div v-else class="empty">正在读取云端占比...</div>
+        <div v-else class="empty">正在加载科目占比...</div>
       </article>
 
       <article class="forecast-panel">
         <div class="panel-heading">
           <div>
             <h3>下周学习分钟预估</h3>
-            <p>取最近 4 个已结束完整周的平均值，四舍五入取整；本周进行中的分钟不计入</p>
+            <p>取最近 4 个完整周的平均值，取整显示；本周不计入</p>
           </div>
           <span v-if="forecast">较上周 {{ forecastDiffText }}</span>
         </div>
@@ -244,7 +244,7 @@ onMounted(() => {
             <div class="forecast-number">
               <span>下周预估</span>
               <strong>{{ forecast.forecast_minutes }}<small>分钟</small></strong>
-              <em>4 周平均 {{ forecast.average_minutes }} 分钟（四舍五入）</em>
+              <em>4 周平均 {{ forecast.average_minutes }} 分钟</em>
             </div>
             <div class="forecast-delta" :class="`delta-${forecastDiffTone}`">
               <span>较上周{{ lastCompleteWeek ? `（${lastCompleteWeek.minutes} 分钟）` : '' }}</span>
@@ -274,8 +274,8 @@ onMounted(() => {
       </article>
 
       <p class="footnote">
-        周窗口按 Asia/Shanghai 周一 00:00 起算；本周为进行中的周，数字会随新记录变化。
-        下周预估只取已结束的 4 个完整周，本周数据不计入。
+        按北京时间每周一 00:00 起算；本周数据会随新记录变化。
+        下周预估只取最近 4 个完整周，本周不计入。
       </p>
     </template>
   </section>

@@ -80,7 +80,7 @@ async function loadClassData() {
     } else if (err.response?.status === 503) {
       error.value = '班级统计暂不可用，请稍后重试。'
     } else {
-      error.value = '暂时无法获取班级数据，请确认后端服务正常。'
+      error.value = '暂时无法加载班级数据，请稍后重试。'
     }
   } finally {
     loading.value = false
@@ -131,10 +131,6 @@ onMounted(refresh)
           </span>
         </button>
       </nav>
-      <p class="side-note">
-        班级有效学生数少于 {{ threshold }} 人时，整页只显示「人数不足，暂不展示」，
-        不出现任何分钟数字。
-      </p>
       <button class="logout" type="button" @click="emit('logout')">退出登录</button>
     </aside>
 
@@ -144,8 +140,8 @@ onMounted(refresh)
           <span class="eyebrow">CLASS INSIGHT</span>
           <h1>{{ currentClass?.class_name || '班级看板' }}</h1>
           <p class="sub">
-            有效学生 {{ summary?.privacy?.student_count ?? currentClass?.student_count ?? '—' }} 人
-            · {{ weekRange || '按周汇总' }} · 人均分母为班级有效学生数
+            共 {{ summary?.privacy?.student_count ?? currentClass?.student_count ?? '—' }} 名学生
+            · {{ weekRange || '按周汇总' }} · 人均按班级学生总数计算
           </p>
         </div>
         <div class="head-actions">
@@ -166,8 +162,8 @@ onMounted(refresh)
         <div>
           <h2>{{ summary?.message || '人数不足，暂不展示' }}</h2>
           <p>
-            该班有效学生 {{ summary?.privacy?.student_count }} 人，低于 {{ threshold }} 人阈值。
-            为保护学生隐私，本页不展示任何分钟数字，也不提供个人明细入口。
+            该班学生 {{ summary?.privacy?.student_count }} 人，不足 {{ threshold }} 人。
+            为保护学生隐私，无法展示分钟数与个人明细。
           </p>
         </div>
       </section>
@@ -201,7 +197,7 @@ onMounted(refresh)
           </div>
 
           <div class="panel">
-            <h3>匿名时长榜 <span class="tag">仅化名 + {{ weekLabel }}分钟</span></h3>
+            <h3>匿名时长榜 <span class="tag">仅匿名编号 + {{ weekLabel }}分钟</span></h3>
             <p v-if="!entries.length" class="empty">本周暂无可上榜的记录。</p>
             <ol v-else class="board">
               <li v-for="item in entries" :key="item.rank">
@@ -211,7 +207,7 @@ onMounted(refresh)
               </li>
             </ol>
             <p class="hint">
-              化名为班内代号，不含姓名与学号；榜单不提供点击展开，也没有个人明细接口。
+              榜单不可点击展开。
             </p>
           </div>
         </section>

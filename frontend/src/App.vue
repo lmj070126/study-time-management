@@ -49,6 +49,10 @@ async function login() {
     accessToken.value = token
     user.value = profile.data
     password.value = ''
+    // 登录后回到默认页（学习总览），避免沿用上一次会话残留的页面锚点
+    if (profile.data.role === 'student') {
+      window.location.hash = '#/student/overview'
+    }
 
   } catch (err) {
     accessToken.value = ''
@@ -59,7 +63,7 @@ async function login() {
     } else if (err.response?.status === 422) {
       error.value = '请检查用户名和密码格式'
     } else {
-      error.value = '登录失败，请确认后端服务正常运行'
+      error.value = '登录失败，请稍后重试。'
     }
   } finally {
     loading.value = false
@@ -88,7 +92,7 @@ function logout() {
           <h1>让每一分钟<br />都更有价值。</h1>
           <p>
             科学规划学习任务，专注每一刻，
-            用真实数据记录成长。
+            记录每一步成长。
           </p>
 
           <div class="features">
@@ -176,33 +180,7 @@ function logout() {
 
       <main class="dashboard-content">
         <span class="eyebrow dark-eyebrow">WELCOME</span>
-        <h1>你好，{{ user.alias || user.username }}！</h1>
-        <p>你的账号已经通过真实后端身份验证。</p>
-
-        <div class="info-card">
-          <h3>当前登录信息</h3>
-          <div class="info-row">
-            <span>用户名</span>
-            <strong>{{ user.username }}</strong>
-          </div>
-          <div class="info-row">
-            <span>身份角色</span>
-            <strong>{{ roleName }}</strong>
-          </div>
-          <div class="info-row">
-            <span>班级ID</span>
-            <strong>{{ user.class_id ?? '无' }}</strong>
-          </div>
-          <div class="info-row">
-            <span>认证状态</span>
-            <strong class="success">已认证</strong>
-          </div>
-        </div>
-
-        <p class="next-note">
-          下一阶段将根据角色接入任务管理、
-          番茄钟及学习分析功能。
-        </p>
+        <h1>登录成功</h1>
       </main>
     </div>
   </div>

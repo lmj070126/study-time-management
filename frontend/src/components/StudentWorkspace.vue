@@ -16,7 +16,7 @@ const pages = [
   { id: 'overview', label: '学习总览', glyph: '▦', desc: '掌握每天的学习节奏' },
   { id: 'tasks', label: '学习任务', glyph: '☷', desc: '规划与跟踪学习计划' },
   { id: 'focus', label: '专注番茄钟', glyph: '◷', desc: '专注当下，积累时间' },
-  { id: 'analytics', label: '学习分析', glyph: '◈', desc: '用真实数据看见成长' },
+  { id: 'analytics', label: '学习分析', glyph: '◈', desc: '看见每一步成长' },
   { id: 'weekly', label: '学习周报', glyph: '▤', desc: '本周与上周的对比' },
 ]
 const activeView = ref('overview')
@@ -49,18 +49,18 @@ const cards = computed(() => {
   return [
     { title: '今日专注', value: s ? `${s.today_minutes}` : '—', unit: '分钟', caption: '仅统计已完成的专注', icon: '◷', tone: 'blue' },
     { title: '近7天累计', value: s ? `${s.week_minutes}` : '—', unit: '分钟', caption: '最近7个自然日', icon: '▦', tone: 'purple' },
-    { title: '本周专注次数', value: s ? `${s.week_sessions}` : '—', unit: '次', caption: '来自真实学习记录', icon: '◎', tone: 'mint' },
-    { title: '平均效率自评', value: s ? (s.week_avg_rating == null ? '—' : `${s.week_avg_rating}`) : '—', unit: '/ 5', caption: '每次完成专注等权计算', icon: '✧', tone: 'amber' },
+    { title: '本周专注次数', value: s ? `${s.week_sessions}` : '—', unit: '次', caption: '本周已完成的专注', icon: '◎', tone: 'mint' },
+    { title: '平均效率自评', value: s ? (s.week_avg_rating == null ? '—' : `${s.week_avg_rating}`) : '—', unit: '/ 5', caption: '按每次专注的平均值计算', icon: '✧', tone: 'amber' },
   ]
 })
 const insight = computed(() => {
   const s = summary.value
-  if (!s) return '数据加载后，将根据你的真实学习记录提供可解释的建议。'
+  if (!s) return '加载后将根据你的学习记录给出建议。'
   if (s.week_sessions === 0) return '近7天还没有已完成的专注记录。可以从一项小任务开始，完成一次专注。'
   if (s.week_avg_rating != null && s.week_avg_rating < 3) return '近期效率自评偏低。试着拆分任务、减少干扰，再观察下一周的变化。'
   if (s.today_minutes === 0) return '今天尚无完成的专注记录。选择一项待办任务，安排一段学习时间吧。'
   if (s.streak_days >= 3) return `已经连续学习 ${s.streak_days} 天。保持节奏，也记得安排休息。`
-  return '本周已积累真实学习记录。查看科目分布，结合待办任务安排下一次学习。'
+  return '本周已有学习记录。查看科目分布，结合待办任务安排下一次学习。'
 })
 
 function viewFromHash() {
@@ -98,7 +98,7 @@ async function refreshOverview() {
     }
     summaryError.value = err.response?.status === 403
       ? '此功能仅限学生账号使用。'
-      : '暂时无法获取学习数据，请检查后端连接后重试。'
+      : '暂时无法加载学习数据，请稍后重试。'
   } finally {
     loading.value = false
   }
@@ -159,7 +159,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
             <div class="hero-body">
               <div class="hero-eyebrow"><span class="hero-light"></span> 让每一分钟都更有价值</div>
               <h1>你好，{{ alias }}！<br><span>今天也一起向目标前进。</span></h1>
-              <p>计划学习任务，专注当下，并用真实数据记录每一步成长。</p>
+              <p>计划学习任务，专注当下，记录每一步成长。</p>
               <div class="hero-actions">
                 <button type="button" class="hero-primary" @click="navigate('focus')">开始专注 <span aria-hidden="true">↗</span></button>
                 <button type="button" class="hero-secondary" @click="navigate('tasks')">查看任务</button>
@@ -174,7 +174,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
             </div>
           </section>
 
-          <div class="section-heading"><div><h2>学习概览</h2><p>来自你已完成的真实专注记录</p></div><button class="text-action" type="button" :disabled="loading" @click="refreshOverview">{{ loading ? '加载中…' : '↻ 刷新数据' }}</button></div>
+          <div class="section-heading"><div><h2>学习概览</h2><p>基于你已完成的专注记录</p></div><button class="text-action" type="button" :disabled="loading" @click="refreshOverview">{{ loading ? '加载中…' : '↻ 刷新数据' }}</button></div>
           <p v-if="summaryError" class="error-box" role="alert">{{ summaryError }}</p>
           <div class="kpi-grid">
             <article v-for="card in cards" :key="card.title" class="kpi" :class="`kpi-${card.tone}`">
@@ -186,19 +186,19 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
 
           <div class="overview-grid">
             <section class="surface-card trend-panel">
-              <div class="card-heading"><div><h2>最近7天学习趋势</h2><p>按 UTC+8 自然日统计 · 分钟</p></div><button type="button" class="text-action" @click="navigate('analytics')">完整分析 ↗</button></div>
+              <div class="card-heading"><div><h2>最近7天学习趋势</h2><p>按北京时间自然日统计</p></div><button type="button" class="text-action" @click="navigate('analytics')">完整分析 ↗</button></div>
               <div v-if="chartDays.length" class="mini-chart" role="img" aria-label="最近七天完成的专注分钟数柱状图">
                 <div v-for="day in chartDays" :key="day.date" class="mini-column" :title="`${day.date}：${day.minutes}分钟`">
                   <div class="mini-track"><div class="mini-bar" :style="{ height: `${day.height}%` }"></div></div>
                   <strong>{{ day.minutes }}</strong><span>{{ day.shortDate }}</span>
                 </div>
               </div>
-              <div v-else class="mini-empty">{{ loading ? '正在读取趋势数据…' : '暂时没有可展示的数据' }}</div>
+              <div v-else class="mini-empty">{{ loading ? '正在加载趋势数据…' : '暂时没有可展示的数据' }}</div>
             </section>
             <section class="surface-card insight-panel">
-              <div class="card-heading"><div><h2>学习建议</h2><p>根据近7天指标给出透明建议</p></div><span class="insight-mark" aria-hidden="true">✧</span></div>
+              <div class="card-heading"><div><h2>学习建议</h2><p>根据近 7 天学习数据给出建议</p></div><span class="insight-mark" aria-hidden="true">✧</span></div>
               <div class="insight-inner"><div class="insight-symbol" aria-hidden="true">✦</div><p>{{ insight }}</p></div>
-              <div class="insight-footer">规则生成建议，仅供学习规划参考</div>
+              <div class="insight-footer">以上建议仅供参考</div>
               <div class="streak-pill">连续学习 <strong>{{ summary?.streak_days ?? '—' }}</strong> 天</div>
             </section>
           </div>

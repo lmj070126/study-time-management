@@ -140,7 +140,6 @@ onMounted(loadAll)
       <div class="role-card">
         <span class="role-tag">管理员</span>
         <strong>{{ user.username }}</strong>
-        <p>负责科目字典与勋章规则，不接触任何学生的学习时长。</p>
       </div>
       <nav>
         <button class="nav-item active" type="button">
@@ -174,8 +173,7 @@ onMounted(loadAll)
       <section class="guard">
         <strong>系统不提供「代学生补记时长」</strong>
         <p>
-          管理端只有科目与勋章规则两类配置，没有任何写入学习记录的接口与入口；
-          学生时长只能由学生本人完成专注产生，管理员无法代为补录。
+          管理端仅能修改科目与勋章规则，无法新增或修改学习记录；学习时长只能由学生本人完成专注产生，管理员无法代为补录。
         </p>
       </section>
 
@@ -199,7 +197,7 @@ onMounted(loadAll)
                 v-model="subjectEdits[item.subject_id]"
                 type="text"
                 maxlength="80"
-                :aria-label="`科目 ${item.subject_id} 名称`"
+                :aria-label="`科目名称`"
               />
               <button class="ghost" type="button" @click="saveSubject(item)">保存</button>
               <button class="ghost" type="button" @click="toggleSubject(item)">
@@ -210,19 +208,18 @@ onMounted(loadAll)
               </span>
             </li>
           </ul>
-          <p class="hint">科目被任务与学习记录引用，因此只支持停用，不提供删除。</p>
+          <p class="hint">科目已被任务与学习记录使用，因此只支持停用。</p>
         </div>
 
         <div class="panel">
           <h3>勋章规则</h3>
           <ul class="rows rules">
             <li v-for="item in rules" :key="item.rule_id" :class="{ disabled: !item.enabled }">
-              <span class="id">{{ item.badge_code }}</span>
               <input
                 v-model="ruleEdits[item.rule_id].badge_name"
                 type="text"
                 maxlength="100"
-                :aria-label="`规则 ${item.rule_id} 名称`"
+                :aria-label="`规则名称`"
               />
               <input
                 v-model.number="ruleEdits[item.rule_id].required_days"
@@ -230,7 +227,7 @@ onMounted(loadAll)
                 min="1"
                 max="365"
                 class="days"
-                :aria-label="`规则 ${item.rule_id} 连续天数`"
+                :aria-label="`连续天数`"
               />
               <span class="unit">天</span>
               <button class="ghost" type="button" @click="saveRule(item)">保存</button>
@@ -243,8 +240,7 @@ onMounted(loadAll)
             </li>
           </ul>
           <p class="hint">
-            规则的「连续天数」决定颁勋门槛；停用后学生端判定会返回「勋章规则未启用」，
-            已颁发的历史勋章不受影响。
+            「连续天数」决定获得勋章所需的天数；停用后学生端不再颁发新勋章，已获得的勋章不受影响。
           </p>
         </div>
       </section>
@@ -339,7 +335,7 @@ h1 { margin: 10px 0 6px; font-size: 30px; color: #1d2b50; }
   gap: 8px; align-items: center;
   background: #f7f9fe; border-radius: 10px; padding: 9px 11px; font-size: 13px;
 }
-.rows.rules li { grid-template-columns: auto 1fr 76px auto auto auto auto; }
+.rows.rules li { grid-template-columns: 1fr 76px auto auto auto auto; }
 .rows li.disabled { opacity: .62; }
 .rows input {
   border: 1px solid #e2e7f3; border-radius: 8px; padding: 7px 9px;

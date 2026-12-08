@@ -4,7 +4,7 @@
  * 覆盖：
  *   1. 班主任登录后进入班级看板，显示自己带的班；
  *   2. 6 人班有四张汇总卡、科目构成、匿名时长榜；
- *   3. 匿名榜只有化名与分钟，页面文本里不出现任何学生用户名；
+ *   3. 匿名榜只有匿名编号与分钟，页面文本里不出现任何学生用户名；
  *   4. 切到「上周」后周区间与数字刷新；
  *   5. 页面上没有任何「明细 / 展开 / 学生列表」入口；
  *   6. 4 人班整页只显示「人数不足，暂不展示」，且找不到分钟数字；
@@ -98,7 +98,7 @@ async function run() {
     const boardPanel = page.locator('.panel', { hasText: '匿名时长榜' })
     const boardText = await boardPanel.innerText()
     assert.match(boardText, /分钟/)
-    assert.match(boardText, /化名/)
+    assert.match(boardText, /匿名编号/)
     assert.match(boardText, /学生#\d{4}/, '匿名榜应显示「学生#四位数字」编号')
     assert.doesNotMatch(boardText, /demo6_s\d/, '匿名榜不得出现学生用户名')
     assert.doesNotMatch(boardText, /demo6_alias/, '匿名榜不得出现 users.alias')
@@ -108,7 +108,7 @@ async function run() {
     ok(`匿名榜 ${rowCount} 行，只有「学生#四位数字」与本周分钟，无用户名`)
 
     const pageText = await page.locator('.main').innerText()
-    // 文案里可以出现"没有个人明细接口"这类说明，但不能真的存在可点击入口
+    // 页面必须明确「不提供个人明细」的边界，但不能真的存在可点击入口
     const detailEntries = await page.locator(
       '.main a[href*="student"], .main a[href*="detail"], ' +
       '.main button:has-text("明细"), .main button:has-text("展开"), ' +
@@ -117,7 +117,8 @@ async function run() {
     assert.equal(detailEntries, 0, '页面上不应存在个人明细 / 展开入口')
     const boardRows = await page.locator('.board li a, .board li button').count()
     assert.equal(boardRows, 0, '匿名榜的每一行都不应可点击')
-    assert.match(pageText, /没有人明细接口|没有个人明细接口/, '应明确说明不提供个人明细接口')
+    assert.match(pageText, /不提供任何学生明细|不可点击展开|为保护学生隐私/,
+      '应明确说明不提供个人明细')
     ok('页面没有可点击的个人明细入口，匿名榜不可下钻')
     await page.screenshot({ path: path.join(ARTIFACTS, 'teacher-class6.png'), fullPage: true })
 
