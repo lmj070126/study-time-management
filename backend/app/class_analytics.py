@@ -14,7 +14,9 @@
 班主任只能看自己带的班（classes.teacher_id），管理员可看全部，学生一律 403。
 """
 
+import hashlib
 import logging
+import os
 from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -33,6 +35,39 @@ logger = logging.getLogger("uvicorn.error")
 # 少于这个人数就不展示任何数字。需求文档三.5：4 人班不展示个人分钟，≥5 人只给汇总。
 PRIVACY_THRESHOLD = 5
 SUPPRESSED_MESSAGE = "人数不足，暂不展示"
+
+# 匿名榜编号的服务端盐值：不随请求变化，保证同一学生在榜上始终是同一个编号；
+# 盐值不出现在响应里，班主任无法据此把编号反推回学生。
+ANONYMIZE_SALT = os.getenv("ANONYMIZE_SALT", "study-time-anonymize-v1")
+ANONYMIZED_NAME_TEMPLATE = "学生#{number:04d}"
+
+
+def _hashed_student_no(student_id: int, attempt: int = 0) -> str:
+    seed = f"{ANONYMIZE_SALT}:{attempt}:{student_id}"
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+    return ANONYMIZED_NAME_TEMPLATE.format(number=int(digest, 16) % 10000)
+
+
+def anonymized_names(student_ids: list[int]) -> dict[int, str]:
+    """把学生 id 映射成稳定、不可反查的「学生#四位数字」，如 学生#1064。
+
+    规则：
+    - 同一 id 在榜上始终得到同一编号（稳定，便于对比本周/上周）；
+    - 编号由服务端盐值哈希取模得到，不暴露 users.alias 或 username；
+    - 极小概率两个 id 撞号时，后来者换一个 attempt 重算，保证班内编号唯一。
+    """
+    mapping: dict[int, str] = {}
+    used: set[str] = set()
+    for student_id in student_ids:
+        attempt = 0
+        while True:
+            name = _hashed_student_no(student_id, attempt)
+            if name not in used:
+                break
+            attempt += 1
+        mapping[student_id] = name
+        used.add(name)
+    return mapping
 
 
 def _resolve_window(week: str) -> tuple[date, date, date]:
@@ -275,10 +310,11 @@ def class_leaderboard(
     user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """匿名时长榜：只有化名与本周分钟，没有 id、没有姓名、没有科目明细。
+    """匿名时长榜：只有编号化名与本周分钟，没有 id、没有姓名、没有科目明细。
 
-    化名来自 users.alias，班内唯一（uk_users_class_alias），本身不含学号或姓名，
-    因此榜上任何一行都无法反查到具体的人；4 人班同样整段静默。
+    化名不再直接取 users.alias（那会暴露「demo6_alias01」这种可识别到个人的名字），
+    改为服务端按学生 id 哈希生成的「学生#四位数字」：同一学生编号稳定、不可反查，
+    班内唯一；4 人班同样整段静默。
     """
     try:
         class_row = _load_class(db, class_id)
@@ -320,7 +356,7 @@ def class_leaderboard(
     try:
         rows = db.execute(
             text("""
-                SELECT u.alias, COALESCE(SUM(r.minutes), 0) AS minutes
+                SELECT u.id AS student_id, COALESCE(SUM(r.minutes), 0) AS minutes
                 FROM study_records AS r
                 JOIN users AS u ON u.id = r.student_id
                 WHERE u.class_id = :class_id
@@ -329,9 +365,9 @@ def class_leaderboard(
                   AND r.started_at >= :utc_start
                   AND r.started_at < :utc_end
                   AND r.minutes > 0
-                GROUP BY u.id, u.alias
+                GROUP BY u.id
                 HAVING minutes > 0
-                ORDER BY minutes DESC, u.alias ASC
+                ORDER BY minutes DESC, u.id ASC
                 LIMIT :limit
             """),
             {
@@ -344,6 +380,8 @@ def class_leaderboard(
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail="班级统计暂不可用")
 
+    names = anonymized_names([int(row["student_id"]) for row in rows])
+
     return {
         **base,
         "suppressed": False,
@@ -351,7 +389,7 @@ def class_leaderboard(
         "entries": [
             {
                 "rank": index + 1,
-                "alias": row["alias"] or "未设化名",
+                "alias": names[int(row["student_id"])],
                 "minutes": int(row["minutes"]),
             }
             for index, row in enumerate(rows)
