@@ -92,7 +92,7 @@ async function createTask() {
     tasks.value.unshift(response.data)
     title.value = ''
     description.value = ''
-    notice.value = '任务创建成功，已保存到数据库'
+    notice.value = '任务已创建'
   } catch (err) {
     handleError(err, '创建任务失败')
   } finally {
@@ -200,7 +200,7 @@ onMounted(refreshTasks)
       <span>共 {{ visibleTasks.length }} 项</span>
     </div>
 
-    <p v-if="loading">正在加载真实任务数据...</p>
+    <p v-if="loading">正在加载任务...</p>
 
     <div v-else-if="!visibleTasks.length" class="empty">
       目前还没有任务，创建第一项学习计划吧。

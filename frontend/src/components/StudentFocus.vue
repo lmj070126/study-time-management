@@ -105,7 +105,7 @@ async function refresh() {
     }
     updateCountdown()
   } catch (err) {
-    reportError(err, '加载番茄钟数据失败，请检查后端服务')
+    reportError(err, '暂时无法加载专注数据，请稍后重试。')
   } finally {
     loading.value = false
   }
@@ -113,6 +113,8 @@ async function refresh() {
 
 async function startFocus() {
   if (busy.value || hasActiveSession.value || !taskId.value) return
+  const minutes = Math.min(120, Math.max(1, Math.round(Number(plannedMinutes.value)) || 25))
+  plannedMinutes.value = minutes
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -132,7 +134,7 @@ async function startFocus() {
       started_at: new Date().toISOString(),
     }
     updateCountdown()
-    notice.value = `专注会话 #${response.data.session_id} 已启动`
+    notice.value = '专注已开始'
     await refresh() // 获取 MySQL 的权威 started_at，支持页面刷新后恢复
   } catch (err) {
     reportError(err, '启动番茄钟失败')
@@ -166,12 +168,12 @@ async function completeFocus() {
     )
     session.value = null
     notice.value = response.data.already_completed
-      ? `学习记录 #${response.data.id} 已存在，没有重复计时`
-      : `完成 ${response.data.minutes} 分钟专注，学习记录 #${response.data.id} 已保存`
+      ? '本次专注已保存过，未重复计时。'
+      : `完成 ${response.data.minutes} 分钟专注，记录已保存。`
     await checkBreakReminder()
     await refresh()
   } catch (err) {
-    reportError(err, '提交自评失败；如未到达服务端规定时间，请稍后重试')
+    reportError(err, '暂时无法保存自评，请稍后重试。')
   } finally {
     busy.value = false
   }
@@ -226,14 +228,14 @@ onUnmounted(() => {
           <div class="timer-center">
             <span class="timer-subtitle">{{ hasActiveSession ? '专注剩余时间' : '准备好开始专注' }}</span>
             <strong>{{ remainingText }}</strong>
-            <small>{{ hasActiveSession ? `会话 #${session.id}` : 'FOCUS TIMER' }}</small>
+            <small>{{ hasActiveSession ? '专注中' : 'FOCUS TIMER' }}</small>
           </div>
         </div>
 
         <p class="timer-note" v-if="hasActiveSession">
-          {{ remainingSeconds === 0 ? '预计时间已到，请提交效率自评' : '专注进行中，按服务端实际时间计时' }}
+          {{ remainingSeconds === 0 ? '时间到，请提交自评' : '专注进行中' }}
         </p>
-        <p class="timer-note" v-else>默认25分钟，首次联调可使用1分钟测试。</p>
+        <p class="timer-note" v-else>默认 25 分钟，可自定义专注时长。</p>
       </div>
 
       <div class="controls-card">
@@ -251,18 +253,20 @@ onUnmounted(() => {
           </option>
         </select>
         <p v-if="!hasActiveSession && !allowedTasks.length" class="help-text">
-          暂无可专注的任务，请先在上方创建任务，再点击刷新数据。
+          暂无可专注的任务，请先到「学习任务」创建。
         </p>
 
-        <label for="focus-minutes">计划专注时长</label>
-        <select
+        <label for="focus-minutes">计划专注时长（分钟）</label>
+        <input
           id="focus-minutes"
           v-model.number="plannedMinutes"
+          type="number"
+          min="1"
+          max="120"
+          step="1"
           :disabled="hasActiveSession || loading || busy"
-        >
-          <option :value="25">25分钟（正式番茄钟）</option>
-          <option :value="1">1分钟（联调测试）</option>
-        </select>
+        />
+        <p class="help-text">默认 25 分钟，可自定义 1–120 分钟。</p>
 
         <template v-if="hasActiveSession">
           <template v-if="isRunning">
@@ -282,7 +286,7 @@ onUnmounted(() => {
               {{ busy ? '正在保存...' : '完成专注并保存记录' }}
             </button>
           </template>
-          <p v-else class="help-text">检测到未结束会话（{{ session.status }}）。当前版本不支持暂停恢复，可选择放弃。</p>
+          <p v-else class="help-text">检测到未结束的专注，可提交自评完成，或放弃本次专注。</p>
           <button type="button" class="outline danger" :disabled="busy" @click="abandonFocus">
             放弃本次专注
           </button>
@@ -290,7 +294,7 @@ onUnmounted(() => {
         <button v-else type="button" class="primary" :disabled="!taskId || busy || loading" @click="startFocus">
           {{ busy ? '正在启动...' : '开始专注' }}
         </button>
-        <p class="help-text">刷新网页或重新登录后，可从数据库恢复未结束的会话。</p>
+        <p class="help-text">刷新页面或重新登录后，未结束的专注会自动恢复。</p>
       </div>
     </div>
 
@@ -369,11 +373,11 @@ h3 { margin-top: 0; }
 .timer-center strong { font-size: clamp(36px, 4vw, 54px); font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 .controls-card { display: flex; flex-direction: column; gap: 12px; }
 .controls-card label { font-size: 14px; font-weight: 650; }
-.controls-card select { width: 100%; min-height: 44px; border: 1px solid #dbe2f0; background: #fff; border-radius: 9px; color: #263453; padding: 9px; }
+.controls-card select, .controls-card input[type="number"] { width: 100%; min-height: 44px; border: 1px solid #dbe2f0; background: #fff; border-radius: 9px; color: #263453; padding: 9px; }
 .primary, .outline { border-radius: 10px; padding: 12px 18px; cursor: pointer; font: inherit; }
 .primary { border: 0; background: #4d63cd; color: #fff; font-weight: 700; margin-top: 5px; }
 .outline { border: 1px solid #dbe2f0; color: #43547c; background: #fff; }
-button:disabled, select:disabled { opacity: .58; cursor: not-allowed; }
+button:disabled, select:disabled, input:disabled { opacity: .58; cursor: not-allowed; }
 .rating-row { display: flex; gap: 8px; }
 .rating-button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #dbe2f0; color: #475677; background: white; cursor: pointer; }
 .rating-button.chosen { background: #e9edff; color: #3d55bd; border-color: #91a1ea; font-weight: 750; }
