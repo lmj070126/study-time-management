@@ -131,7 +131,7 @@ docs/        各模块规则、接口契约、验收记录
 | 任务 | 内容 | 主要位置 |
 |---|---|---|
 | T4.1 | 下周预估：最近 4 个已结束完整周的平均分钟，四舍五入取整；只取完整周，本周进行中的分钟不计入；页面列出 4 周分钟、预估值与较上周差值 | `backend/app/analytics_metrics.py`、`backend/app/analytics.py`、`StudentWeeklyReport.vue` |
-| T4.2 | 个人周报导出：CSV 含本周/上周、4 个完整周、预估值与较上周差值，与页面同一份数据源；仅本人，4 人班学生也可下载 | `backend/app/analytics.py`、`StudentWeeklyReport.vue` |
+| T4.2 | 个人周报导出：CSV 与 Excel（xlsx，带列宽）两种格式，含本周/上周、4 个完整周、预估值与较上周差值，与页面同一份数据源；仅本人，4 人班学生也可下载 | `backend/app/analytics.py`、`StudentWeeklyReport.vue` |
 | T4.3 | 十组以上验收用例与并发专项：定时/手工同时触发、云函数超时降级、两学生并发结束；修复并发扫描 `summary.inserted` 虚报（`ON DUPLICATE KEY UPDATE` → `INSERT IGNORE`） | `tests/test_week4_concurrency.py`、`backend/app/scheduled.py`、`docs/week4-test-cases.md` |
 
 新增接口：
@@ -152,14 +152,14 @@ $env:DEMO_PASSWORD = "<种子账号密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-当前结果：133 条通过，约 207 秒（含两条并发慢测试与 65 秒专注等待）。
+当前结果：138 条通过，约 207 秒（含两条并发慢测试与 65 秒专注等待）。
 
 前端页面自动化（需要 dev server 与 API）：
 
 ```powershell
 cd frontend
 $env:E2E_PASSWORD = "<种子账号密码>"
-npm run e2e:student   # 13 项：登录、周报数字自洽、差值符号、下周预估、导出 CSV、云端占比、降级文案、控制台无异常
+npm run e2e:student   # 13 项：登录、周报数字自洽、差值符号、下周预估、导出 Excel、云端占比、降级文案、控制台无异常
 npm run e2e:teacher   # 9 项：班级汇总、匿名榜、无明细入口、4 人班静默
 npm run e2e:admin     # 7 项：科目与勋章规则、无补记入口
 ```
@@ -190,7 +190,7 @@ $env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
 
 ## 当前状态与已知缺口
 
-- 第 1、2、3 周功能与第 4 周 T4.1–T4.3 已完成，后端 133 条测试、前端 29 项页面检查全部通过；
+- 第 1、2、3 周功能与第 4 周 T4.1–T4.3 已完成，后端 138 条测试、前端 29 项页面检查全部通过；
 - 第 2 周验收对账见 `docs/milestone-2-acceptance.md`，第 3 周见 `docs/milestone-3-acceptance.md`；
 - 合并记录：第 2 周的 7 个提交经 PR [#10](https://github.com/lmj070126/study-time-management/pull/10)
   （分支 `feat/week2-complete`，合并提交 `bb43896`）合并进 main；
