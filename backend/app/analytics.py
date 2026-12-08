@@ -5,7 +5,7 @@ import io
 import logging
 from datetime import datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -270,15 +270,127 @@ def _render_weekly_csv(*, username: str, today, forecast: dict, weekly: dict) ->
     return buffer.getvalue()
 
 
+def _render_weekly_xlsx(*, username: str, today, forecast: dict, weekly: dict) -> bytes:
+    """把周报渲染成带列宽的 Excel（CSV 无法控制列宽，Excel 打开时列宽合适）。"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "学习周报"
+
+    thin = Side(style="thin", color="D6DEF0")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    title_font = Font(bold=True, size=15, color="1F2C51")
+    section_font = Font(bold=True, size=11, color="FFFFFF")
+    section_fill = PatternFill("solid", fgColor="5269CB")
+    header_font = Font(bold=True, color="233354")
+    header_fill = PatternFill("solid", fgColor="EDF2FC")
+    label_font = Font(bold=True, color="485B81")
+    center = Alignment(horizontal="center", vertical="center")
+
+    for column, width in {"A": 30, "B": 14, "C": 14, "D": 12, "E": 12}.items():
+        sheet.column_dimensions[column].width = width
+
+    row = 1
+    sheet.cell(row=row, column=1, value="学生学习时间周报（仅本人数据）").font = title_font
+    sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
+    row += 2
+
+    for label, value in (
+        ("学生账号", username),
+        ("导出日期", today.isoformat()),
+        ("时区", "Asia/Shanghai（UTC+08:00）"),
+        ("周口径", "周一 00:00 起算；本周进行中，不计入下周预估"),
+    ):
+        sheet.cell(row=row, column=1, value=label).font = label_font
+        sheet.cell(row=row, column=2, value=value)
+        row += 1
+
+    def section(title: str) -> None:
+        nonlocal row
+        cell = sheet.cell(row=row, column=1, value=title)
+        cell.font = section_font
+        cell.fill = section_fill
+        cell.alignment = center
+        sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
+        row += 1
+
+    def header(values: list) -> None:
+        nonlocal row
+        for index, value in enumerate(values, start=1):
+            cell = sheet.cell(row=row, column=index, value=value)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = center
+            cell.border = border
+        row += 1
+
+    def line(values: list, *, bold_first: bool = False) -> None:
+        nonlocal row
+        for index, value in enumerate(values, start=1):
+            cell = sheet.cell(row=row, column=index, value=value)
+            cell.border = border
+            if index == 1 and bold_first:
+                cell.font = label_font
+            if index >= 4:
+                cell.alignment = center
+        row += 1
+
+    row += 1
+    section("一、本周与上周")
+    header(["区间", "起始日期", "结束日期", "分钟数", "专注次数"])
+    current_week = weekly["current_week"]
+    previous_week = weekly["previous_week"]
+    line(["本周（进行中）", current_week["start_date"], current_week["end_date"],
+          current_week["minutes"], current_week["sessions"]])
+    line(["上周（完整）", previous_week["start_date"], previous_week["end_date"],
+          previous_week["minutes"], previous_week["sessions"]])
+    line(["差值（本周 − 上周）", "", "", weekly["diff_minutes"], ""], bold_first=True)
+
+    row += 1
+    section("二、最近 4 个完整周")
+    header(["序号", "起始日期", "结束日期", "分钟数", "专注次数"])
+    for index, week in enumerate(forecast["weeks"], start=1):
+        line([index, week["start_date"], week["end_date"], week["minutes"], week["sessions"]])
+    line(["4 周合计", "", "", sum(item["minutes"] for item in forecast["weeks"]), ""],
+         bold_first=True)
+    line(["4 周平均", "", "", forecast["average_minutes"], ""], bold_first=True)
+
+    row += 1
+    section("三、下周预估")
+    for label, value in (
+        ("预估值（4 周平均四舍五入）", forecast["forecast_minutes"]),
+        ("最近完整周（上周）分钟", forecast["weeks"][-1]["minutes"]),
+        ("较上周差值（预估值 − 上周）", forecast["diff_vs_last_week"]),
+        ("本周进行中分钟（不计入预估）", forecast["current_week"]["minutes"]),
+    ):
+        sheet.cell(row=row, column=1, value=label).border = border
+        cell = sheet.cell(row=row, column=2, value=value)
+        cell.border = border
+        cell.alignment = center
+        row += 1
+
+    row += 1
+    sheet.cell(row=row, column=1, value="备注").font = label_font
+    sheet.cell(row=row, column=2, value="本文件只含当前登录学生本人数据，不含同班其他同学的分钟数。")
+    sheet.merge_cells(start_row=row, start_column=2, end_row=row, end_column=5)
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
 @router.get("/weekly-report/export")
 def weekly_report_export(
+    format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
     user=Depends(require_role("student")),
     db: Session = Depends(get_db),
 ):
     """导出本人周报（T4.2）：4 周分钟、预估值、较上周差值，与页面同一数据源。
 
     只查当前登录学生本人；4 人班学生即使班级人数不足 5 人也可下载本人数据。
-    CSV 带 UTF-8 BOM，Excel 直接打开不乱码。
+    `format=csv`（默认，带 UTF-8 BOM）或 `format=xlsx`（带列宽的 Excel）。
     """
     today = datetime.now(UTC_PLUS_8).date()
     current_start, current_end = week_window(today)
@@ -310,14 +422,24 @@ def weekly_report_export(
     weekly = build_weekly_report(
         today_local=today, current_records=rows, previous_records=rows
     )
-    csv_text = _render_weekly_csv(
-        username=user["username"], today=today, forecast=forecast, weekly=weekly
-    )
 
-    filename = f"study-weekly-report-{user['username']}-{today.isoformat()}.csv"
+    if format == "xlsx":
+        content = _render_weekly_xlsx(
+            username=user["username"], today=today, forecast=forecast, weekly=weekly
+        )
+        filename = f"study-weekly-report-{user['username']}-{today.isoformat()}.xlsx"
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        csv_text = _render_weekly_csv(
+            username=user["username"], today=today, forecast=forecast, weekly=weekly
+        )
+        content = ("\ufeff" + csv_text).encode("utf-8")
+        filename = f"study-weekly-report-{user['username']}-{today.isoformat()}.csv"
+        media_type = "text/csv; charset=utf-8"
+
     return Response(
-        content=("\ufeff" + csv_text).encode("utf-8"),
-        media_type="text/csv; charset=utf-8",
+        content=content,
+        media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

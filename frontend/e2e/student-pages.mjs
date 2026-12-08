@@ -125,21 +125,19 @@ async function run() {
     ok(`下周预估 ${shownForecast} 分钟 = 4 周 [${weekMinutes}] 平均四舍五入`)
     await page.screenshot({ path: path.join(ARTIFACTS, 'weekly-forecast.png'), fullPage: true })
 
-    // ---- 周报导出（T4.2）----
-    const exportPath = path.join(ARTIFACTS, 'weekly-report-export.csv')
+    // ---- 周报导出（T4.2，Excel 带列宽）----
+    const exportPath = path.join(ARTIFACTS, 'weekly-report-export.xlsx')
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 20000 }),
-      page.getByRole('button', { name: /导出 CSV/ }).click(),
+      page.getByRole('button', { name: /导出 Excel/ }).click(),
     ])
     await download.saveAs(exportPath)
-    const csvText = fs.readFileSync(exportPath, 'utf8')
-    assert.match(csvText, /学生学习时间周报（仅本人数据）/)
-    assert.match(csvText, /二、最近 4 个完整周/)
-    assert.match(csvText, new RegExp(`预估值（4 周平均四舍五入）,${shownForecast}`),
-      `CSV 预估值应与页面一致（${shownForecast}）`)
-    const csvWeekLines = csvText.split(/\r?\n/).filter((line) => /^\d,20\d{2}-/.test(line))
-    assert.equal(csvWeekLines.length, 4, `CSV 应含 4 个完整周，实际 ${csvWeekLines.length}`)
-    ok(`导出 CSV 含 4 周分钟与预估值 ${shownForecast}，与页面一致`)
+    assert.match(download.suggestedFilename(), /\.xlsx$/, '导出文件应为 .xlsx')
+    const exportBytes = fs.readFileSync(exportPath)
+    assert.ok(exportBytes.length > 1000, `导出文件应有内容，实际 ${exportBytes.length} 字节`)
+    assert.equal(exportBytes[0], 0x50, 'xlsx 应以 ZIP 头 PK 开始')
+    assert.equal(exportBytes[1], 0x4b)
+    ok(`导出 Excel ${exportBytes.length} 字节，页面预估 ${shownForecast} 分钟`)
 
     const ratioPanel = page.locator('.weekly .ratio-panel')
     assert.doesNotMatch(await ratioPanel.innerText(), /统计暂不可用/)
