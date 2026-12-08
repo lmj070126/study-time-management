@@ -150,6 +150,49 @@ CLOUD_TIMEOUT_SECONDS=3
 `analytics.py` 会同时用本地口径算一遍只做比对，不一致只写警告日志、
 不改变返回给前端的数字——前端拿到的一直是云端结果。
 
+## 6.1 SDK 直连模式（第 4 周采用，无需 APIG）
+
+第 4 周接真云时发现该账号**没有 API 网关实例**：华为云 APIG 现在只提供收费的专享版，
+共享版已不能新购。于是没有走 APIG 触发器，改为**后端用华为云 SDK 同步调用函数**——
+函数照样跑在真云、按次计费（在函数工作流免费额度内），既不需要公网地址，
+也不用为 APIG 实例付费。
+
+`backend/app/cloud_client.py` 按 `CLOUD_MODE` 选择接入方式：
+
+| CLOUD_MODE | 行为 | 用途 |
+|---|---|---|
+| `stub` | HTTP POST 到 `CLOUD_FUNCTION_URL` / `CLOUD_DAILY_SCAN_URL`（本地替身） | 开发、自动化测试（`mode.txt` 可控 ok/slow/error/badjson） |
+| `sdk` | SDK `InvokeFunction` 调用 `HW_FUNCTION_URN` / `HW_DAILY_SCAN_URN` | 演示与验收，真云 |
+| `auto`（默认） | 配了 URN 就走 sdk，否则走 stub | 兼容旧配置 |
+
+`backend/.env` 中需要：
+
+```ini
+CLOUD_MODE=sdk
+HW_REGION=cn-north-4
+HW_PROJECT_ID=<项目 ID>
+HW_FUNCTION_URN=urn:fss:cn-north-4:<project>:function:default:study-time-subject-ratio:latest
+HW_DAILY_SCAN_URN=urn:fss:cn-north-4:<project>:function:default:study-time-daily-scan:latest
+HW_AK=<访问密钥 ID>
+HW_SK=<访问密钥>
+```
+
+注意：
+
+- `.env` 已在 `.gitignore`，密钥只在本机文件里，仓库内没有实值；
+- **跑自动化测试前把 `CLOUD_MODE` 切回 `stub`**，否则 `cloud/*/mode.txt` 的降级场景不再生效
+  （测试会走真云，超时/错误分支无法模拟）；
+- 切换后要重启 uvicorn 才会读到新值；
+- 首次调用含冷启动：实测占比约 1.2 秒、扫描约 0.7 秒，之后稳定在 400~500 ms。
+
+实测（2026-12-08，cn-north-4，project `01a23e8a02167b89b24e948652c1d50d`）：
+
+```
+占比   source=cloud  1266 ms（含冷启动）  数学 1 分钟 100%
+扫描   source=cloud  scan_id=scan-2026-12-08  717 ms
+页面   周报页占比区正常渲染「数学 1 分钟 · 100%」
+```
+
 ## 7. 免费额度取证（M2 第 5 条）
 
 做完上面两步后，在控制台取证并留档：

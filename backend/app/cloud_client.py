@@ -1,6 +1,14 @@
 """Cloud function clients.
 
-两个云函数都遵守同一条纪律：调用失败必须显式抛出 CloudUnavailable，由路由层
+两种接入方式，由 `CLOUD_MODE` 决定：
+
+- `stub`：HTTP POST 到本地替身（`CLOUD_FUNCTION_URL` / `CLOUD_DAILY_SCAN_URL`），
+  开发与自动化测试用，`cloud/*/mode.txt` 可以控制 ok/slow/error/badjson；
+- `sdk`：用华为云 SDK 同步调用真实 FunctionGraph（`HW_FUNCTION_URN` /
+  `HW_DAILY_SCAN_URN` + AK/SK），演示与验收用，不需要 APIG 触发器或公网地址；
+- `auto`（默认）：配置了 URN 就走 sdk，否则走 HTTP。
+
+两个函数都遵守同一条纪律：调用失败必须显式抛出 CloudUnavailable，由路由层
 转成"暂不可用"，绝不允许在这里悄悄改用本地结果顶替 —— 那样页面会显示一份
 来源不明的数字。
 """
@@ -10,36 +18,121 @@ import os
 import urllib.error
 import urllib.request
 
+DEFAULT_REGION = "cn-north-4"
+
+# FunctionGraph 客户端按 (project_id, region) 缓存：BasicCredentials 会缓存
+# IAM token，复用同一个 client 可以避免每次请求都重新鉴权。
+_SDK_CLIENTS: dict[tuple[str, str], object] = {}
+
 
 class CloudUnavailable(RuntimeError):
     """云函数不可用：超时、网络错误、非 200 或返回体不合契约。"""
 
 
-def invoke_subject_ratio(student_id: int, records: list[dict]) -> dict:
-    url = os.getenv("CLOUD_FUNCTION_URL")
-    if not url:
-        raise CloudUnavailable("CLOUD_FUNCTION_URL 未配置")
+def _mode() -> str:
+    return os.getenv("CLOUD_MODE", "auto").strip().lower() or "auto"
 
-    timeout = float(os.getenv("CLOUD_TIMEOUT_SECONDS", "3"))
-    payload = json.dumps(
-        {"student_id": student_id, "records": records}, ensure_ascii=False
-    ).encode("utf-8")
+
+def _sdk_client(project_id: str, region: str):
+    key = (project_id, region)
+    cached = _SDK_CLIENTS.get(key)
+    if cached is not None:
+        return cached
+
+    from huaweicloudsdkcore.auth.credentials import BasicCredentials
+    from huaweicloudsdkfunctiongraph.v2 import FunctionGraphClient
+    from huaweicloudsdkfunctiongraph.v2.region.functiongraph_region import (
+        FunctionGraphRegion,
+    )
+
+    ak = os.getenv("HW_AK")
+    sk = os.getenv("HW_SK")
+    if not ak or not sk:
+        raise CloudUnavailable("真云调用需要配置 HW_AK / HW_SK")
+
+    client = (
+        FunctionGraphClient.new_builder()
+        .with_credentials(BasicCredentials(ak, sk, project_id))
+        .with_region(FunctionGraphRegion.value_of(region))
+        .build()
+    )
+    _SDK_CLIENTS[key] = client
+    return client
+
+
+def _invoke_sdk(urn: str, payload: dict) -> dict:
+    """用 SDK 同步调用 FunctionGraph；函数输出就是响应体，从 raw_content 解析。"""
+    project_id = os.getenv("HW_PROJECT_ID")
+    region = os.getenv("HW_REGION", DEFAULT_REGION)
+    if not project_id:
+        raise CloudUnavailable("真云调用需要配置 HW_PROJECT_ID")
+
+    try:
+        from huaweicloudsdkfunctiongraph.v2 import InvokeFunctionRequest
+
+        client = _sdk_client(project_id, region)
+        response = client.invoke_function(
+            InvokeFunctionRequest(function_urn=urn, body=payload)
+        )
+        raw = response.raw_content
+        return json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    except CloudUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - SDK 异常种类多，统一归为不可用
+        raise CloudUnavailable(f"SDK 调用失败：{exc}") from exc
+
+
+def _invoke_http(url: str, payload: dict, timeout: float) -> dict:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         url,
-        data=payload,
+        data=body,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             if response.status != 200:
                 raise CloudUnavailable(f"云函数返回 HTTP {response.status}")
-            body = json.loads(response.read().decode("utf-8"))
+            return json.loads(response.read().decode("utf-8"))
     except CloudUnavailable:
         raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise CloudUnavailable(str(exc)) from exc
+
+
+def _invoke(
+    payload: dict,
+    *,
+    url_env: str,
+    urn_env: str,
+    timeout_env: str,
+    default_timeout: float,
+) -> dict:
+    """按 CLOUD_MODE 选择 SDK 或 HTTP；任何配置缺失都显式报错，不静默降级。"""
+    mode = _mode()
+    urn = os.getenv(urn_env)
+
+    if mode == "sdk" or (mode == "auto" and urn):
+        if not urn:
+            raise CloudUnavailable(f"{urn_env} 未配置")
+        return _invoke_sdk(urn, payload)
+
+    url = os.getenv(url_env)
+    if not url:
+        raise CloudUnavailable(f"{url_env} 未配置")
+    timeout = float(os.getenv(timeout_env, str(default_timeout)))
+    return _invoke_http(url, payload, timeout)
+
+
+def invoke_subject_ratio(student_id: int, records: list[dict]) -> dict:
+    body = _invoke(
+        {"student_id": student_id, "records": records},
+        url_env="CLOUD_FUNCTION_URL",
+        urn_env="HW_FUNCTION_URN",
+        timeout_env="CLOUD_TIMEOUT_SECONDS",
+        default_timeout=3.0,
+    )
 
     if not isinstance(body, dict) or body.get("state") != "ok":
         raise CloudUnavailable("云函数返回体不符合接口契约")
@@ -63,39 +156,22 @@ def invoke_daily_scan(
     云端只做判定、不碰数据库：落库与幂等由后端用它返回的 scan_id 与 decisions
     完成，所以云端失败时同样不允许本地算一份顶替。
     """
-    url = os.getenv("CLOUD_DAILY_SCAN_URL")
-    if not url:
-        raise CloudUnavailable("CLOUD_DAILY_SCAN_URL 未配置")
-
-    timeout = float(os.getenv("CLOUD_DAILY_SCAN_TIMEOUT_SECONDS", "5"))
-    payload = json.dumps(
-        {
-            "as_of": as_of,
-            "required_days": required_days,
-            "trigger": trigger,
-            "source": trigger,
-            "trigger_type": "TIMER" if trigger == "timer" else None,
-            "records": records,
-            "awarded_start_dates": awarded_start_dates,
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    payload = {
+        "as_of": as_of,
+        "required_days": required_days,
+        "trigger": trigger,
+        "source": trigger,
+        "trigger_type": "TIMER" if trigger == "timer" else None,
+        "records": records,
+        "awarded_start_dates": awarded_start_dates,
+    }
+    body = _invoke(
+        payload,
+        url_env="CLOUD_DAILY_SCAN_URL",
+        urn_env="HW_DAILY_SCAN_URN",
+        timeout_env="CLOUD_DAILY_SCAN_TIMEOUT_SECONDS",
+        default_timeout=5.0,
     )
-
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            if response.status != 200:
-                raise CloudUnavailable(f"云函数返回 HTTP {response.status}")
-            body = json.loads(response.read().decode("utf-8"))
-    except CloudUnavailable:
-        raise
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise CloudUnavailable(str(exc)) from exc
 
     if not isinstance(body, dict) or body.get("state") != "ok":
         raise CloudUnavailable("云函数返回体不符合接口契约")
