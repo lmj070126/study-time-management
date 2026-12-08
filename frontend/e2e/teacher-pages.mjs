@@ -99,11 +99,13 @@ async function run() {
     const boardText = await boardPanel.innerText()
     assert.match(boardText, /分钟/)
     assert.match(boardText, /化名/)
+    assert.match(boardText, /学生#\d{4}/, '匿名榜应显示「学生#四位数字」编号')
     assert.doesNotMatch(boardText, /demo6_s\d/, '匿名榜不得出现学生用户名')
+    assert.doesNotMatch(boardText, /demo6_alias/, '匿名榜不得出现 users.alias')
     const rows = boardPanel.locator('.board li')
     const rowCount = await rows.count()
     assert.ok(rowCount >= 1, '6 人班应有上榜记录')
-    ok(`匿名榜 ${rowCount} 行，只有化名与本周分钟，无用户名`)
+    ok(`匿名榜 ${rowCount} 行，只有「学生#四位数字」与本周分钟，无用户名`)
 
     const pageText = await page.locator('.main').innerText()
     // 文案里可以出现"没有个人明细接口"这类说明，但不能真的存在可点击入口

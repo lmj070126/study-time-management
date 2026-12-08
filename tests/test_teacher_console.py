@@ -113,10 +113,31 @@ class TeacherConsoleTest(unittest.TestCase):
         self.assertTrue(body["entries"], "6 人班本周应有上榜记录")
         for entry in body["entries"]:
             self.assertEqual(set(entry), {"rank", "alias", "minutes"})
+            self.assertRegex(entry["alias"], r"^学生#\d{4}$",
+                             "匿名榜编号应为 学生#四位数字，如 学生#1064")
+            self.assertNotIn("demo6_alias", entry["alias"])
         ranks = [entry["rank"] for entry in body["entries"]]
         self.assertEqual(ranks, list(range(1, len(ranks) + 1)))
         minutes = [entry["minutes"] for entry in body["entries"]]
         self.assertEqual(minutes, sorted(minutes, reverse=True), "应按分钟降序")
+
+        # 编号稳定：同一学生两次请求应得到同一个编号
+        aliases = [entry["alias"] for entry in body["entries"]]
+        _, again = api("GET", f"/api/classes/{self.big_id}/leaderboard",
+                       token=self.token("teacher6"))
+        self.assertEqual([e["alias"] for e in again["entries"]], aliases,
+                         "同一学生的匿名编号应在多次请求间保持稳定")
+        # 班内唯一
+        self.assertEqual(len(aliases), len(set(aliases)), "班内匿名编号不应重复")
+
+        # 编号不是 users.alias，不能从榜单反推真实化名
+        with engine.begin() as conn:
+            real_aliases = set(conn.execute(
+                text("SELECT alias FROM users WHERE class_id = :cid AND role = 'student'"),
+                {"cid": self.big_id},
+            ).scalars().all())
+        self.assertFalse(real_aliases & set(aliases),
+                         "榜单编号不得等于 users.alias")
 
         # 榜单里不能出现学生用户名或学号
         text_body = json.dumps(body, ensure_ascii=False)
