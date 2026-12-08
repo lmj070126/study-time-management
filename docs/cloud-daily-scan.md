@@ -156,3 +156,22 @@ $env:DEMO_PASSWORD = "<demo 密码>"
 6 条用例：令牌拦截（401）、dry_run 不写库、首次扫描只写一条、重复扫描不新增、
 云端 500 时 503 且不写库、定时与手工 digest 一致。用例自己造 7 天连续记录并清理，
 可重复执行。
+
+## 7. 第 4 周重新部署记录（新账号）
+
+第 3 周的函数部署在账号 project `01a1f69240e77c938507f484e84dd463` 下。第 4 周接真云时换成
+新账号（project `01a23e8a02167b89b24e948652c1d50d`），两个函数都需要重新创建：
+
+| 项 | 函数① | 函数② |
+|---|---|---|
+| 函数名 | `study-time-subject-ratio` | `study-time-daily-scan` |
+| URN | `urn:fss:cn-north-4:01a23e8a02167b89b24e948652c1d50d:function:default:study-time-subject-ratio:latest` | `urn:fss:cn-north-4:01a23e8a02167b89b24e948652c1d50d:function:default:study-time-daily-scan:latest` |
+| 部署动作 | created | created |
+| TIMER 触发器 | — | `ae45691c-e13d-458b-b33c-fa436c5fbb94`，ACTIVE，`CRON_TZ=Asia/Shanghai 0 0 1 * * *` |
+
+真云自检（`verify_cloud.py --runs 3`）：
+
+- 函数①：三例全 PASS，时延 415 / 477 / 2461 ms；
+- 函数②：六项全 PASS（触发一致、连续 7 日、断签重算、幂等、已颁跳过），时延约 470 ms。
+
+后端接真云不再需要 APIG 触发器，改为 SDK 直连，见 `docs/cloud-deploy.md` 第 6.1 节。
