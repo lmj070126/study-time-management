@@ -115,13 +115,13 @@ async function exportReport() {
   exportError.value = ''
   exportedAt.value = ''
   try {
-    const response = await axios.get('/api/analytics/weekly-report/export', {
+    const response = await axios.get('/api/analytics/weekly-report/export?format=xlsx', {
       ...auth(),
       responseType: 'blob',
     })
     const disposition = response.headers?.['content-disposition'] || ''
     const matched = disposition.match(/filename="?([^";]+)"?/)
-    const filename = matched ? matched[1] : 'study-weekly-report.csv'
+    const filename = matched ? matched[1] : 'study-weekly-report.xlsx'
     const url = URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url
@@ -159,7 +159,7 @@ onMounted(() => {
       <div class="header-actions">
         <span v-if="exportedAt" class="export-hint">已导出 {{ exportedAt }}</span>
         <button class="export" type="button" :disabled="exporting" @click="exportReport">
-          {{ exporting ? '导出中...' : '导出 CSV' }}
+          {{ exporting ? '导出中...' : '导出 Excel' }}
         </button>
         <button class="refresh" type="button" :disabled="loading" @click="loadReport">
           {{ loading ? '加载中...' : '刷新周报' }}
