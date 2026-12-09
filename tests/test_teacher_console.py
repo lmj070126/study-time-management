@@ -235,7 +235,7 @@ class TeacherConsoleTest(unittest.TestCase):
         for item in body["students"]:
             self.assertEqual(set(item), {"username", "alias", "active"})
             self.assertTrue(item["username"].startswith("demo6_s0"))
-            self.assertTrue(item["alias"].startswith("demo6_alias"))
+            self.assertTrue(item["alias"].startswith("6人班_学生"))
         # 名单里不得出现分钟、记录数、自评等学习数据
         text_body = json.dumps(body, ensure_ascii=False)
         for forbidden in ("minutes", "sessions", "records", "rating", "leaderboard"):

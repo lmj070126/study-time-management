@@ -125,7 +125,7 @@ onMounted(refresh)
       </div>
       <div class="role-card">
         <span class="role-tag">班主任</span>
-        <strong>{{ user.username }}</strong>
+        <strong>{{ user.alias || user.username }}</strong>
         <p>只做班级汇总与匿名榜，不提供任何学生明细。</p>
       </div>
       <nav>
