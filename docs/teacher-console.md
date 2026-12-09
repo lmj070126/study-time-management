@@ -92,3 +92,17 @@ npm run e2e:teacher
 9 项检查：进入看板、角色与班级、四张卡、科目构成带占比、匿名榜 3 行且无用户名、
 无可点击明细入口、切换上周刷新、4 人班整页静默、控制台无 error。
 截图输出 `frontend/e2e/artifacts/teacher-class6.png`、`teacher-class4.png`（已 gitignore）。
+
+## 班级学生名单（第 4 周补充）
+
+班主任端在看板底部展示所带班级的学生名单，与匿名榜单互相独立：
+
+- 接口：`GET /api/classes/{class_id}/students`
+- 权限：班主任（本班）/ 管理员；跨班 403、学生 403
+- 字段：`username`、`alias`（学生端显示名）、`active`（在读 / 停用）
+- 隐私：响应里 `privacy.contains_study_data = false`，不含分钟数、记录数、自评或趋势；
+  名单与匿名榜之间没有可拼接的字段，无法借名单反查榜单上的编号
+- 4 人班：名单照常显示（小班保护限制的是个人分钟数展示，不是名单本身），
+  匿名榜仍按 < 5 人静默
+- 测试：`tests/test_teacher_console.py::test_10_class_roster_has_no_study_data`；
+  `e2e/teacher-pages.mjs` 断言名单 6 行且不含「分钟」

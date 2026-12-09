@@ -11,6 +11,10 @@ const tasks = ref([])
 const records = ref([])
 const taskId = ref(null)
 const plannedMinutes = ref(25)
+const focusMode = ref('recommended')
+const resting = ref(false)
+const restRemaining = ref(0)
+let restEndsAt = 0
 const session = ref(null)
 const remainingSeconds = ref(25 * 60)
 const rating = ref(5)
@@ -44,6 +48,11 @@ const remainingText = computed(() => {
   const sec = remainingSeconds.value % 60
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 })
+const restText = computed(() => {
+  const min = Math.floor(restRemaining.value / 60)
+  const sec = restRemaining.value % 60
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+})
 const canComplete = computed(() => isRunning.value && remainingSeconds.value === 0 && !busy.value)
 
 // 后端 MySQL 的 started_at 是不含时区标记的 UTC DATETIME。
@@ -73,6 +82,33 @@ function updateCountdown() {
   }
   const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000))
   remainingSeconds.value = Math.max(0, session.value.planned_minutes * 60 - elapsed)
+}
+
+function updateRest() {
+  if (!resting.value) return
+  const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000))
+  restRemaining.value = left
+  if (left === 0) {
+    resting.value = false
+    notice.value = '休息结束，可以开始下一次专注。'
+  }
+}
+
+function startRest(minutes) {
+  if (!minutes || minutes <= 0) {
+    resting.value = false
+    restRemaining.value = 0
+    return
+  }
+  resting.value = true
+  restEndsAt = Date.now() + minutes * 60 * 1000
+  updateRest()
+}
+
+function endRest() {
+  resting.value = false
+  restRemaining.value = 0
+  notice.value = '已跳过休息，可以继续专注。'
 }
 
 function reportError(err, fallback) {
@@ -113,8 +149,11 @@ async function refresh() {
 
 async function startFocus() {
   if (busy.value || hasActiveSession.value || !taskId.value) return
-  const minutes = Math.min(120, Math.max(1, Math.round(Number(plannedMinutes.value)) || 25))
+  const minutes = focusMode.value === 'recommended'
+    ? 25
+    : Math.min(120, Math.max(1, Math.round(Number(plannedMinutes.value)) || 25))
   plannedMinutes.value = minutes
+  const restMinutes = focusMode.value === 'recommended' ? 5 : 0
   busy.value = true
   error.value = ''
   notice.value = ''
@@ -122,7 +161,7 @@ async function startFocus() {
     const response = await axios.post('/api/focus/start', {
       task_id: taskId.value,
       planned_minutes: plannedMinutes.value,
-      rest_minutes: 5,
+      rest_minutes: restMinutes,
     }, auth())
 
     // 即使随后刷新失败，也保留已启动会话的ID，避免再次误点启动。
@@ -166,12 +205,14 @@ async function completeFocus() {
       { rating: rating.value },
       auth(),
     )
+    const plannedRest = session.value?.rest_minutes ?? 0
     session.value = null
     notice.value = response.data.already_completed
       ? '本次专注已保存过，未重复计时。'
       : `完成 ${response.data.minutes} 分钟专注，记录已保存。`
     await checkBreakReminder()
     await refresh()
+    if (plannedRest > 0) startRest(plannedRest)
   } catch (err) {
     reportError(err, '暂时无法保存自评，请稍后重试。')
   } finally {
@@ -199,7 +240,10 @@ async function abandonFocus() {
 
 onMounted(() => {
   refresh()
-  ticker = setInterval(updateCountdown, 1000)
+  ticker = setInterval(() => {
+    updateCountdown()
+    updateRest()
+  }, 1000)
 })
 onUnmounted(() => {
   if (ticker) clearInterval(ticker)
@@ -235,7 +279,7 @@ onUnmounted(() => {
         <p class="timer-note" v-if="hasActiveSession">
           {{ remainingSeconds === 0 ? '时间到，请提交自评' : '专注进行中' }}
         </p>
-        <p class="timer-note" v-else>默认 25 分钟，可自定义专注时长。</p>
+        <p class="timer-note" v-else>推荐模式：25 分钟专注 + 5 分钟休息。</p>
       </div>
 
       <div class="controls-card">
@@ -256,17 +300,37 @@ onUnmounted(() => {
           暂无可专注的任务，请先到「学习任务」创建。
         </p>
 
-        <label for="focus-minutes">计划专注时长（分钟）</label>
-        <input
-          id="focus-minutes"
-          v-model.number="plannedMinutes"
-          type="number"
-          min="1"
-          max="120"
-          step="1"
-          :disabled="hasActiveSession || loading || busy"
-        />
-        <p class="help-text">默认 25 分钟，可自定义 1–120 分钟。</p>
+        <label>专注模式</label>
+        <div class="mode-switch" role="group" aria-label="专注模式">
+          <button
+            type="button"
+            :class="{ on: focusMode === 'recommended' }"
+            :disabled="hasActiveSession || loading || busy"
+            @click="focusMode = 'recommended'"
+          >推荐模式</button>
+          <button
+            type="button"
+            :class="{ on: focusMode === 'custom' }"
+            :disabled="hasActiveSession || loading || busy"
+            @click="focusMode = 'custom'"
+          >自定义时长</button>
+        </div>
+        <p v-if="focusMode === 'recommended'" class="help-text">
+          25 分钟专注 + 5 分钟休息，按经典番茄钟节奏。
+        </p>
+        <template v-else>
+          <label for="focus-minutes">计划专注时长（分钟）</label>
+          <input
+            id="focus-minutes"
+            v-model.number="plannedMinutes"
+            type="number"
+            min="1"
+            max="120"
+            step="1"
+            :disabled="hasActiveSession || loading || busy"
+          />
+          <p class="help-text">可自定义 1–120 分钟；自定义模式不设休息。</p>
+        </template>
 
         <template v-if="hasActiveSession">
           <template v-if="isRunning">
@@ -296,6 +360,15 @@ onUnmounted(() => {
         </button>
         <p class="help-text">刷新页面或重新登录后，未结束的专注会自动恢复。</p>
       </div>
+    </div>
+
+    <div v-if="resting" class="rest-banner" role="status">
+      <div>
+        <strong>休息中</strong>
+        <p>离开屏幕活动一下，稍后继续。</p>
+      </div>
+      <span class="rest-time">{{ restText }}</span>
+      <button type="button" class="outline" @click="endRest">跳过休息</button>
     </div>
 
     <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
@@ -374,6 +447,37 @@ h3 { margin-top: 0; }
 .controls-card { display: flex; flex-direction: column; gap: 12px; }
 .controls-card label { font-size: 14px; font-weight: 650; }
 .controls-card select, .controls-card input[type="number"] { width: 100%; min-height: 44px; border: 1px solid #dbe2f0; background: #fff; border-radius: 9px; color: #263453; padding: 9px; }
+
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.mode-switch button {
+  padding: 10px 8px;
+  border-radius: 9px;
+  border: 1px solid #dbe2f0;
+  background: #fff;
+  color: #485b81;
+  cursor: pointer;
+  font-size: 13px;
+}
+.mode-switch button.on {
+  border-color: #5269cb;
+  background: #eef2ff;
+  color: #2d3f8f;
+  font-weight: 600;
+}
+.rest-banner {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: #eefaf4;
+  border: 1px solid #c9eddd;
+}
+.rest-banner strong { color: #237a5c; font-size: 15px; }
+.rest-banner p { margin: 4px 0 0; font-size: 12px; color: #5f8a78; }
+.rest-time { margin-left: auto; font-size: 28px; font-weight: 800; color: #237a5c; letter-spacing: -1px; }
+.rest-banner button { flex-shrink: 0; }
 .primary, .outline { border-radius: 10px; padding: 12px 18px; cursor: pointer; font: inherit; }
 .primary { border: 0; background: #4d63cd; color: #fff; font-weight: 700; margin-top: 5px; }
 .outline { border: 1px solid #dbe2f0; color: #43547c; background: #fff; }

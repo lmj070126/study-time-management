@@ -71,6 +71,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   title VARCHAR(200) NOT NULL,
   description TEXT NULL,
   status ENUM('todo', 'in_progress', 'done', 'cancelled') NOT NULL DEFAULT 'todo',
+  -- TRUE = 长期任务：可反复用于专注，不因完成一次而结束
+  recurring BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
@@ -101,7 +103,7 @@ CREATE TABLE IF NOT EXISTS focus_sessions (
     ON UPDATE RESTRICT ON DELETE RESTRICT,
   CONSTRAINT fk_focus_task FOREIGN KEY (task_id) REFERENCES tasks (id)
     ON UPDATE RESTRICT ON DELETE RESTRICT,
-  CONSTRAINT chk_focus_minutes CHECK (planned_minutes > 0 AND rest_minutes > 0),
+  CONSTRAINT chk_focus_minutes CHECK (planned_minutes > 0 AND rest_minutes >= 0),
   CONSTRAINT chk_focus_dates CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at > started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 

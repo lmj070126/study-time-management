@@ -33,6 +33,8 @@ class TaskCreate(BaseModel):
     subject_id: int = Field(gt=0)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=3000)
+    # 长期任务：可反复用于专注，不随一次完成而结束
+    recurring: bool = False
 
     @field_validator("title")
     @classmethod
@@ -60,6 +62,8 @@ class TaskView(BaseModel):
     title: str
     description: str | None
     status: TaskStatus
+    recurring: bool
+    focus_count: int
     created_at: datetime
     updated_at: datetime
 
@@ -68,7 +72,10 @@ def find_own_task(db: Session, task_id: int, student_id: int):
     row = db.execute(
         text("""
             SELECT t.id, t.subject_id, s.subject_name,
-                   t.title, t.description, t.status,
+                   t.title, t.description, t.status, t.recurring,
+                   (SELECT COUNT(*) FROM study_records AS r
+                    JOIN focus_sessions AS f ON f.id = r.focus_session_id
+                    WHERE f.task_id = t.id) AS focus_count,
                    t.created_at, t.updated_at
             FROM tasks AS t
             JOIN subjects AS s ON s.id = t.subject_id
@@ -112,7 +119,10 @@ def list_my_tasks(
     rows = db.execute(
         text("""
             SELECT t.id, t.subject_id, s.subject_name,
-                   t.title, t.description, t.status,
+                   t.title, t.description, t.status, t.recurring,
+                   (SELECT COUNT(*) FROM study_records AS r
+                    JOIN focus_sessions AS f ON f.id = r.focus_session_id
+                    WHERE f.task_id = t.id) AS focus_count,
                    t.created_at, t.updated_at
             FROM tasks AS t
             JOIN subjects AS s ON s.id = t.subject_id
@@ -150,16 +160,17 @@ def create_task(
             text("""
                 INSERT INTO tasks
                     (student_id, subject_id, title,
-                     description, status)
+                     description, status, recurring)
                 VALUES
                     (:student_id, :subject_id, :title,
-                     :description, 'todo')
+                     :description, 'todo', :recurring)
             """),
             {
                 "student_id": user["id"],
                 "subject_id": data.subject_id,
                 "title": data.title,
                 "description": data.description,
+                "recurring": 1 if data.recurring else 0,
             },
         )
 

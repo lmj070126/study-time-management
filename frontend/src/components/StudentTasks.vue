@@ -14,6 +14,7 @@ const tasks = ref([])
 const subjectId = ref(0)
 const title = ref('')
 const description = ref('')
+const recurring = ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -85,6 +86,7 @@ async function createTask() {
         subject_id: subjectId.value,
         title: title.value.trim(),
         description: description.value.trim() || null,
+        recurring: recurring.value,
       },
       auth()
     )
@@ -92,7 +94,9 @@ async function createTask() {
     tasks.value.unshift(response.data)
     title.value = ''
     description.value = ''
-    notice.value = '任务已创建'
+    notice.value = recurring.value
+      ? '长期任务已创建，可反复用于专注'
+      : '任务已创建'
   } catch (err) {
     handleError(err, '创建任务失败')
   } finally {
@@ -172,6 +176,25 @@ onMounted(refreshTasks)
         />
       </div>
 
+      <div class="type-row">
+        <span class="type-label">任务类型</span>
+        <div class="type-switch" role="group" aria-label="任务类型">
+          <button
+            type="button"
+            :class="{ on: !recurring }"
+            @click="recurring = false"
+          >一次性任务</button>
+          <button
+            type="button"
+            :class="{ on: recurring }"
+            @click="recurring = true"
+          >长期任务</button>
+        </div>
+        <span class="type-hint">
+          {{ recurring ? '长期任务可反复用于专注，不会因完成一次而结束。' : '一次性任务完成后标记为已完成。' }}
+        </span>
+      </div>
+
       <textarea
         v-model="description"
         placeholder="任务说明（选填）"
@@ -215,8 +238,12 @@ onMounted(refreshTasks)
         <div class="task-main">
           <div class="task-meta">
             <span class="subject">{{ task.subject_name }}</span>
+            <span v-if="task.recurring" class="recurring-tag">长期</span>
             <span class="status" :class="task.status">
               {{ statusNames[task.status] || task.status }}
+            </span>
+            <span v-if="task.focus_count" class="focus-count">
+              已专注 {{ task.focus_count }} 次
             </span>
           </div>
 
@@ -233,7 +260,7 @@ onMounted(refreshTasks)
           </button>
 
           <button
-            v-if="task.status === 'in_progress'"
+            v-if="task.status === 'in_progress' && !task.recurring"
             @click="changeStatus(task, 'done')"
           >
             标记完成
@@ -435,4 +462,34 @@ button:disabled {
   .form-grid { grid-template-columns: 1fr; }
   .heading { align-items: flex-start; }
 }
+
+.type-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.type-label { font-size: 13px; color: #5a6785; }
+.type-switch { display: flex; gap: 8px; }
+.type-switch button {
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid #dbe2f0;
+  background: #fff;
+  color: #485b81;
+  cursor: pointer;
+  font-size: 12px;
+}
+.type-switch button.on {
+  border-color: #5269cb;
+  background: #eef2ff;
+  color: #2d3f8f;
+  font-weight: 600;
+}
+.type-hint { font-size: 12px; color: #8a95ad; }
+
+.recurring-tag {
+  font-size: 11px;
+  color: #526ad2;
+  background: #eef2ff;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-weight: 600;
+}
+.focus-count { font-size: 11px; color: #8a95ad; }
 </style>

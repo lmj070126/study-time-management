@@ -224,6 +224,46 @@ class TeacherConsoleTest(unittest.TestCase):
         for entry in body["entries"]:
             self.assertEqual(set(entry), {"rank", "alias", "minutes"})
 
+    # ---- 10. 班级学生名单（与匿名榜不冲突）----
+    def test_10_class_roster_has_no_study_data(self):
+        status, body = api("GET", f"/api/classes/{self.big_id}/students",
+                           token=self.token("teacher6"))
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["privacy"]["contains_study_data"])
+        self.assertEqual(body["count"], 6)
+        self.assertEqual(len(body["students"]), 6)
+        for item in body["students"]:
+            self.assertEqual(set(item), {"username", "alias", "active"})
+            self.assertTrue(item["username"].startswith("demo6_s0"))
+            self.assertTrue(item["alias"].startswith("demo6_alias"))
+        # 名单里不得出现分钟、记录数、自评等学习数据
+        text_body = json.dumps(body, ensure_ascii=False)
+        for forbidden in ("minutes", "sessions", "records", "rating", "leaderboard"):
+            self.assertNotIn(forbidden, text_body)
+
+        # 名单与匿名榜不冲突：4 人班匿名榜静默，但名单仍可看
+        status, body = api("GET", f"/api/classes/{self.small_id}/students",
+                           token=self.token("teacher4"))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["count"], 4)
+        status, board = api("GET", f"/api/classes/{self.small_id}/leaderboard",
+                            token=self.token("teacher4"))
+        self.assertTrue(board["suppressed"], "4 人班匿名榜仍应静默")
+
+        # 跨班 / 学生一律 403
+        status, _ = api("GET", f"/api/classes/{self.big_id}/students",
+                        token=self.token("teacher4"))
+        self.assertEqual(status, 403)
+        status, _ = api("GET", f"/api/classes/{self.big_id}/students",
+                        token=self.token("student"))
+        self.assertEqual(status, 403)
+
+        # 管理员可看
+        status, body = api("GET", f"/api/classes/{self.big_id}/students",
+                           token=self.token("admin"))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["count"], 6)
+
 
 if __name__ == "__main__":
     unittest.main()
