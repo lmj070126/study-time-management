@@ -88,6 +88,18 @@ async function run() {
       '导航中应有「学习周报」入口')
     ok('导航包含「学习周报」')
 
+    // ---- 专注模式：推荐（25+5）与自定义（1–120）----
+    await page.getByRole('button', { name: /专注番茄钟/ }).click()
+    await page.waitForURL(/\/#\/student\/focus/)
+    await page.locator('.mode-switch').waitFor({ timeout: 15000 })
+    assert.match(await page.locator('.controls-card').innerText(), /25 分钟专注 \+ 5 分钟休息/)
+    await page.getByRole('button', { name: '自定义时长' }).click()
+    const minutesInput = page.locator('#focus-minutes')
+    await minutesInput.waitFor()
+    assert.equal(await minutesInput.getAttribute('min'), '1')
+    assert.equal(await minutesInput.getAttribute('max'), '120')
+    ok('专注页提供推荐模式（25 分钟 + 5 分钟休息）与自定义时长（1–120 分钟）')
+
     // ---- 周报页 ----
     await page.getByRole('button', { name: /学习周报/ }).click()
     await page.waitForURL(/\/#\/student\/weekly/)

@@ -21,7 +21,8 @@ router = APIRouter(prefix="/api/focus", tags=["Focus sessions"])
 class StartFocusRequest(BaseModel):
     task_id: int = Field(gt=0)
     planned_minutes: int = Field(default=25, ge=1, le=120)
-    rest_minutes: int = Field(default=5, ge=1, le=60)
+    # 0 表示「本次专注后不设休息」（自定义时长模式）；推荐模式传 5。
+    rest_minutes: int = Field(default=5, ge=0, le=60)
 
 
 class CompleteFocusRequest(BaseModel):

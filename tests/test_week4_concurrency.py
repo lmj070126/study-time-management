@@ -285,7 +285,21 @@ class Week4ConcurrencyTest(unittest.TestCase):
                     f"{name} 应恰好写入 1 条学习记录",
                 )
 
-    # ---- 4. 同一学生第二个活跃会话被拒（说明「两段同时结束」为何不可达）----
+    # ---- 4. 自定义模式不休息（rest_minutes=0）----
+    def test_06_rest_minutes_zero_allowed(self):
+        token = self.tokens[STUDENT_A]
+        status, task = api("POST", "/api/tasks",
+                           {"subject_id": 1, "title": DONE_TASK_TITLE}, token)
+        self.assertEqual(status, 201, task)
+        status, session = api("POST", "/api/focus/start",
+                              {"task_id": task["id"], "planned_minutes": 1,
+                               "rest_minutes": 0}, token)
+        self.assertEqual(status, 201, session)
+        self.assertEqual(session.get("rest_minutes"), 0,
+                         "自定义模式应允许不设休息（rest_minutes=0）")
+        api("POST", f"/api/focus/{session['session_id']}/abandon", None, token)
+
+    # ---- 5. 同一学生第二个活跃会话被拒 ----
     def test_05_second_active_session_is_rejected(self):
         token = self.tokens[STUDENT_A]
         status, task = api("POST", "/api/tasks",
