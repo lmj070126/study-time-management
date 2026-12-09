@@ -18,10 +18,21 @@
 
    密码交互输入：MySQL root 密码 → 演示密码（两遍）。
 
-2. **清掉旧勋章**（重跑 seed 会平移记录日期，旧勋章会残留）：
+2. **清掉旧勋章与测试残留任务**（重跑 seed 会平移记录日期，旧勋章会残留；
+   测试还会留下 `[TEST]`/`[CHECK]` 开头的任务，出现在任务列表里很难看）：
 
-   ```powershell
-   mysql -u root -p study_time_db -e "DELETE FROM user_badges;"
+   ```sql
+   DELETE r FROM study_records AS r
+   JOIN focus_sessions AS f ON f.id = r.focus_session_id
+   JOIN tasks AS t ON t.id = f.task_id
+   WHERE t.title LIKE '[TEST]%' OR t.title LIKE '[CHECK]%';
+
+   DELETE f FROM focus_sessions AS f
+   JOIN tasks AS t ON t.id = f.task_id
+   WHERE t.title LIKE '[TEST]%' OR t.title LIKE '[CHECK]%';
+
+   DELETE FROM tasks WHERE title LIKE '[TEST]%' OR title LIKE '[CHECK]%';
+   DELETE FROM user_badges;
    ```
 
 3. **补两个演示场景的数据**（否则录到这两项时没有画面）：
