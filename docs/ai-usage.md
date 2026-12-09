@@ -31,6 +31,18 @@ AI 给出 `INSERT INTO user_badges ... ON DUPLICATE KEY UPDATE id = id` 的写�
 修复前重复 8 轮全部复现 `[1,1]`，修复后 8 轮稳定 `[1,0]`；
 全量 133 条测试通过；`docs/week4-test-cases.md` 第二节记录了失败现象、根因与修复前后对比。
 
+**修改前后关键代码**
+
+```diff
+# backend/app/scheduled.py::_persist
+-                INSERT INTO user_badges
++                INSERT IGNORE INTO user_badges
+-                ON DUPLICATE KEY UPDATE id = id
++        # INSERT IGNORE 的 rowcount 语义明确：1=真正插入，0=唯一键已存在被忽略。
++        # 早期版本用 ON DUPLICATE KEY UPDATE id = id，并发下 MySQL 对「更新为相同值」
++        # 会让 summary.inserted 虚报，故改为 INSERT IGNORE。
+```
+
 **对应代码 / 视频**
 - 提交 `58caf92`，文件 `backend/app/scheduled.py`（`_persist`）、`tests/test_week4_concurrency.py`
 - 录屏对应：班主任端班级看板（勋章规则）或演示「手工触发扫描」片段
@@ -57,6 +69,27 @@ AI 提出服务端按学生 id 做 SHA-256 哈希取模生成编号、盐值不�
 班内唯一、编号不等于 `users.alias`；`e2e/teacher-pages.mjs` 断言页面出现
 「学生#四位数字」且不出现 `demo6_alias`。
 实测 6 人班榜单：`学生#1928 50 分钟`、`学生#0415 20 分钟`，9 条接口用例与 9 项页面检查全过。
+
+**修改前后关键代码**
+
+```diff
+# backend/app/class_analytics.py::class_leaderboard
+-                SELECT u.alias, COALESCE(SUM(r.minutes), 0) AS minutes
++                SELECT u.id AS student_id, COALESCE(SUM(r.minutes), 0) AS minutes
+-                GROUP BY u.id, u.alias
++                GROUP BY u.id
+-                ORDER BY minutes DESC, u.alias ASC
++                ORDER BY minutes DESC, u.id ASC
++    names = anonymized_names([int(row["student_id"]) for row in rows])
+-                "alias": row["alias"] or "未设化名",
++                "alias": names[int(row["student_id"])],
+
+# 新增编号生成（同一函数内）
++ANONYMIZED_NAME_TEMPLATE = "学生#{number:04d}"
++def anonymized_names(student_ids: list[int]) -> dict[int, str]:
++    """把学生 id 映射成稳定、不可反查的「学生#四位数字」"""
++    ...  # SHA-256(ANONYMIZE_SALT + id) 取模 10000，撞号时换 attempt 重算
+```
 
 **对应代码 / 视频**
 - 提交 `c919792`，文件 `backend/app/class_analytics.py`（`anonymized_names`）、
@@ -89,6 +122,39 @@ AI 只按校对版执行，未列出的文本一律不动。
 `e2e:admin` 7 项全过（同步更新了依赖旧文案的断言）；
 后端全量 133 条通过（文案改动不影响接口，用于回归确认）；
 另外用 Playwright 实测「登录后默认页 = 学习总览」与「番茄钟自定义时长 1–120」两个功能点。
+
+**修改前后关键代码**
+
+```diff
+# frontend/src/App.vue（登录成功兜底页：只保留「登录成功」）
+-        <h1>你好，{{ user.alias || user.username }}！</h1>
+-        <p>你的账号已经通过真实后端身份验证。</p>
+-        <div class="info-card">当前登录信息 / 身份角色 / 班级ID / 认证状态</div>
+-        <p class="next-note">下一阶段将根据角色接入任务管理、番茄钟及学习分析功能。</p>
++        <h1>登录成功</h1>
+
+# frontend/src/components/StudentAnalytics.vue（文案示例，共 30+ 处同类改动）
+-      error.value = '无法获取学习分析，请确认 FastAPI 服务及数据库连接正常。'
++      error.value = '暂时无法加载学习分析，请稍后重试。'
+-          <p class="chart-hint">按专注开始时所属的 UTC+8 自然日归档。</p>
++          <p class="chart-hint">按北京时间自然日统计。</p>
+-          <p class="chart-hint">占比由华为云函数返回（总分钟 X），本地同规则结果仅用于比对报警。</p>
++          <p class="chart-hint">科目占比由云端计算，总时长 X 分钟。</p>
+-          <p class="chart-hint">无记录日期不补零分，也不跨缺失日期连线。</p>
++          <p class="chart-hint">仅展示有记录的日期。</p>
+-          <small>取消的任务不计入分母；任务完成不等于专注时间。</small>
++          <small>已取消的任务不计入统计。</small>
+
+# frontend/src/components/StudentFocus.vue（番茄钟自定义时长）
+-        <label for="focus-minutes">计划专注时长</label>
+-        <select id="focus-minutes" v-model.number="plannedMinutes" ...>
+-          <option :value="25">25分钟（正式番茄钟）</option>
+-          <option :value="1">1分钟（联调测试）</option>
++        <label for="focus-minutes">计划专注时长（分钟）</label>
++        <input id="focus-minutes" v-model.number="plannedMinutes"
++               type="number" min="1" max="120" step="1" ... />
++        <p class="help-text">默认 25 分钟，可自定义 1–120 分钟。</p>
+```
 
 **对应代码 / 视频**
 - 提交 `d087f30`、`059bdd2`，文件 `frontend/src/App.vue`、`frontend/src/components/*.vue`、
