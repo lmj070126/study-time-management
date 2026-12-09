@@ -12,6 +12,7 @@ const records = ref([])
 const taskId = ref(null)
 const plannedMinutes = ref(25)
 const focusMode = ref('recommended')
+const testMode = ref(false)
 const resting = ref(false)
 const restRemaining = ref(0)
 let restEndsAt = 0
@@ -36,8 +37,13 @@ const hasActiveSession = computed(() =>
   session.value != null && ['pending', 'running', 'paused'].includes(session.value.status),
 )
 const isRunning = computed(() => session.value?.status === 'running')
+const isTestSession = computed(() =>
+  session.value ? Boolean(session.value.is_test) : testMode.value,
+)
 const totalSeconds = computed(() =>
-  (session.value?.planned_minutes ?? plannedMinutes.value) * 60,
+  isTestSession.value
+    ? 10
+    : (session.value?.planned_minutes ?? plannedMinutes.value) * 60,
 )
 const elapsedRatio = computed(() => {
   if (!hasActiveSession.value || totalSeconds.value <= 0) return 0
@@ -72,16 +78,16 @@ function formatTime(value) {
 
 function updateCountdown() {
   if (!session.value) {
-    remainingSeconds.value = plannedMinutes.value * 60
+    remainingSeconds.value = totalSeconds.value
     return
   }
   const started = utcMillis(session.value.started_at)
   if (!Number.isFinite(started)) {
-    remainingSeconds.value = session.value.planned_minutes * 60
+    remainingSeconds.value = totalSeconds.value
     return
   }
   const elapsed = Math.max(0, Math.floor((Date.now() - started) / 1000))
-  remainingSeconds.value = Math.max(0, session.value.planned_minutes * 60 - elapsed)
+  remainingSeconds.value = Math.max(0, totalSeconds.value - elapsed)
 }
 
 function updateRest() {
@@ -94,14 +100,14 @@ function updateRest() {
   }
 }
 
-function startRest(minutes) {
-  if (!minutes || minutes <= 0) {
+function startRest(seconds) {
+  if (!seconds || seconds <= 0) {
     resting.value = false
     restRemaining.value = 0
     return
   }
   resting.value = true
-  restEndsAt = Date.now() + minutes * 60 * 1000
+  restEndsAt = Date.now() + seconds * 1000
   updateRest()
 }
 
@@ -136,6 +142,8 @@ async function refresh() {
     ) ?? null
     if (session.value) {
       taskId.value = session.value.task_id
+      // 恢复会话时同步测试模式开关状态
+      testMode.value = Boolean(session.value.is_test)
     } else if (!allowedTasks.value.some((task) => task.id === taskId.value)) {
       taskId.value = allowedTasks.value[0]?.id ?? null
     }
@@ -162,6 +170,7 @@ async function startFocus() {
       task_id: taskId.value,
       planned_minutes: plannedMinutes.value,
       rest_minutes: restMinutes,
+      test_mode: testMode.value,
     }, auth())
 
     // 即使随后刷新失败，也保留已启动会话的ID，避免再次误点启动。
@@ -206,13 +215,14 @@ async function completeFocus() {
       auth(),
     )
     const plannedRest = session.value?.rest_minutes ?? 0
+    const wasTest = Boolean(session.value?.is_test)
     session.value = null
     notice.value = response.data.already_completed
       ? '本次专注已保存过，未重复计时。'
       : `完成 ${response.data.minutes} 分钟专注，记录已保存。`
     await checkBreakReminder()
     await refresh()
-    if (plannedRest > 0) startRest(plannedRest)
+    if (plannedRest > 0) startRest(wasTest ? 10 : plannedRest * 60)
   } catch (err) {
     reportError(err, '暂时无法保存自评，请稍后重试。')
   } finally {
@@ -279,7 +289,10 @@ onUnmounted(() => {
         <p class="timer-note" v-if="hasActiveSession">
           {{ remainingSeconds === 0 ? '时间到，请提交自评' : '专注进行中' }}
         </p>
-        <p class="timer-note" v-else>推荐模式：25 分钟专注 + 5 分钟休息。</p>
+        <p class="timer-note" v-else>
+          <template v-if="testMode">测试模式：10 秒即可完成。</template>
+          <template v-else>推荐模式：25 分钟专注 + 5 分钟休息。</template>
+        </p>
       </div>
 
       <div class="controls-card">
@@ -331,6 +344,15 @@ onUnmounted(() => {
           />
           <p class="help-text">可自定义 1–120 分钟；自定义模式不设休息。</p>
         </template>
+
+        <label class="test-toggle">
+          <input
+            v-model="testMode"
+            type="checkbox"
+            :disabled="hasActiveSession || loading || busy"
+          />
+          <span>测试模式：10 秒即可完成，用于演示与验收</span>
+        </label>
 
         <template v-if="hasActiveSession">
           <template v-if="isRunning">
@@ -448,21 +470,47 @@ h3 { margin-top: 0; }
 .controls-card label { font-size: 14px; font-weight: 650; }
 .controls-card select, .controls-card input[type="number"] { width: 100%; min-height: 44px; border: 1px solid #dbe2f0; background: #fff; border-radius: 9px; color: #263453; padding: 9px; }
 
-.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-.mode-switch button {
-  padding: 10px 8px;
-  border-radius: 9px;
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 10px;
   border: 1px solid #dbe2f0;
+  border-radius: 9px;
+  overflow: hidden;
   background: #fff;
-  color: #485b81;
+}
+.mode-switch button {
+  min-height: 44px;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 0;
+  background: #fff;
+  color: #5a6785;
   cursor: pointer;
   font-size: 13px;
 }
+.mode-switch button + button { border-left: 1px solid #dbe2f0; }
 .mode-switch button.on {
-  border-color: #5269cb;
   background: #eef2ff;
   color: #2d3f8f;
   font-weight: 600;
+}
+.mode-switch button:disabled { cursor: not-allowed; opacity: .58; }
+
+.test-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 2px;
+  font-size: 13px;
+  color: #5a6785;
+  cursor: pointer;
+}
+.test-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #5269cb;
+  cursor: pointer;
 }
 .rest-banner {
   margin-top: 18px;

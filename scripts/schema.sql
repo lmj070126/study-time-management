@@ -95,6 +95,8 @@ CREATE TABLE IF NOT EXISTS focus_sessions (
   started_at DATETIME(6) NULL,
   ended_at DATETIME(6) NULL,
   status ENUM('pending', 'running', 'paused', 'completed', 'abandoned') NOT NULL DEFAULT 'pending',
+  -- TRUE = 测试模式：10 秒即可完成，用于演示与交付验收
+  is_test BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   KEY idx_focus_student_started (student_id, started_at),
