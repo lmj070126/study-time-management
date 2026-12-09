@@ -395,3 +395,53 @@ def class_leaderboard(
             for index, row in enumerate(rows)
         ],
     }
+
+
+@router.get("/{class_id}/students")
+def class_students(
+    class_id: int,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """班级学生名单：只含姓名与账号状态，不含任何学习数据。
+
+    与匿名榜互不冲突：
+    - 名单用于班级管理（老师需要知道自己班上有谁），不含分钟数、记录数或趋势；
+    - 匿名榜只含编号与本周分钟，两者查询之间没有可拼接的字段；
+    - 小班保护限制的是「个人分钟数展示」，不是名单本身，因此 4 人班也可看名单。
+    """
+    try:
+        class_row = _load_class(db, class_id)
+        _require_class_access(class_row, user)
+        rows = db.execute(
+            text("""
+                SELECT username, alias, is_active
+                FROM users
+                WHERE class_id = :class_id AND role = 'student'
+                ORDER BY is_active DESC, username ASC
+            """),
+            {"class_id": class_id},
+        ).mappings().all()
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="班级名单暂不可用")
+
+    return {
+        "scope": "class",
+        "class_id": int(class_row["id"]),
+        "class_name": str(class_row["class_name"]),
+        "privacy": {
+            "contains_study_data": False,
+            "reason": "名单只含姓名与账号状态，不含任何分钟数或个人记录",
+        },
+        "count": len(rows),
+        "students": [
+            {
+                "username": str(row["username"]),
+                "alias": str(row["alias"] or row["username"]),
+                "active": bool(row["is_active"]),
+            }
+            for row in rows
+        ],
+    }

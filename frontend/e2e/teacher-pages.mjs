@@ -120,6 +120,16 @@ async function run() {
     assert.match(pageText, /不提供任何学生明细|不可点击展开|为保护学生隐私/,
       '应明确说明不提供个人明细')
     ok('页面没有可点击的个人明细入口，匿名榜不可下钻')
+
+    // ---- 班级学生名单（与匿名榜独立）----
+    const rosterPanel = page.locator('.panel', { hasText: '班级学生' })
+    const rosterText = await rosterPanel.innerText()
+    assert.match(rosterText, /共 6 人/, '名单应显示 6 人')
+    const rosterRows = await rosterPanel.locator('.roster li').count()
+    assert.equal(rosterRows, 6, `名单应渲染 6 行，实际 ${rosterRows}`)
+    assert.doesNotMatch(rosterText, /\d+\s*分钟/, '名单不得出现分钟数')
+    ok(`班级学生名单 ${rosterRows} 人，不含学习数据`)
+
     await page.screenshot({ path: path.join(ARTIFACTS, 'teacher-class6.png'), fullPage: true })
 
     // ---- 切到上周 ----

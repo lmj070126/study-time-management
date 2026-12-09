@@ -13,6 +13,7 @@ const classes = ref([])
 const classId = ref(null)
 const summary = ref(null)
 const board = ref(null)
+const roster = ref(null)
 const loading = ref(false)
 const error = ref('')
 const threshold = ref(5)
@@ -56,7 +57,7 @@ async function loadClassData() {
   loading.value = true
   error.value = ''
   try {
-    const [summaryResponse, boardResponse] = await Promise.all([
+    const [summaryResponse, boardResponse, rosterResponse] = await Promise.all([
       axios.get(`/api/classes/${classId.value}/summary`, {
         headers: authHeader.value,
         params: { week: weekKind.value },
@@ -65,9 +66,13 @@ async function loadClassData() {
         headers: authHeader.value,
         params: { week: weekKind.value },
       }),
+      axios.get(`/api/classes/${classId.value}/students`, {
+        headers: authHeader.value,
+      }),
     ])
     summary.value = summaryResponse.data
     board.value = boardResponse.data
+    roster.value = rosterResponse.data
   } catch (err) {
     if (err.response?.status === 401) {
       emit('unauthorized')
@@ -75,6 +80,7 @@ async function loadClassData() {
     }
     summary.value = null
     board.value = null
+    roster.value = null
     if (err.response?.status === 403) {
       error.value = '这个班级不在你的名下，无法查看。'
     } else if (err.response?.status === 503) {
@@ -210,6 +216,27 @@ onMounted(refresh)
               榜单不可点击展开。
             </p>
           </div>
+        </section>
+
+        <section class="panel roster-panel">
+          <h3>
+            班级学生
+            <span class="tag">共 {{ roster?.count ?? 0 }} 人 · 不含学习数据</span>
+          </h3>
+          <p v-if="!roster" class="empty">正在加载名单...</p>
+          <ul v-else class="roster">
+            <li v-for="(item, index) in roster.students" :key="item.username">
+              <span class="roster-index">{{ index + 1 }}</span>
+              <span class="roster-name">{{ item.alias }}</span>
+              <span class="roster-account">{{ item.username }}</span>
+              <span class="roster-state" :class="{ off: !item.active }">
+                {{ item.active ? '在读' : '已停用' }}
+              </span>
+            </li>
+          </ul>
+          <p class="hint">
+            名单仅用于班级管理，不含分钟数或个人记录；名单与匿名榜互不关联。
+          </p>
         </section>
       </template>
     </main>
@@ -414,6 +441,37 @@ h1 { margin: 10px 0 6px; font-size: 30px; color: #1d2b50; }
 
 .panel h3 { margin: 0 0 14px; font-size: 15px; color: #22315a; }
 
+.roster-panel { margin-top: 18px; }
+.roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.roster li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  background: #f7f9fe;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.roster-index { color: #8a95ad; font-size: 12px; }
+.roster-name { font-weight: 600; color: #26365f; }
+.roster-account { color: #7b87a0; font-size: 12px; }
+.roster-state {
+  font-size: 11px;
+  color: #2f7a5c;
+  background: #e8f6ef;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.roster-state.off { color: #9a5a5a; background: #f8eeee; }
+
 .tag {
   font-size: 11px;
   font-weight: 500;
@@ -466,5 +524,6 @@ h1 { margin: 10px 0 6px; font-size: 30px; color: #1d2b50; }
   .logout { margin: 0; }
   .main { padding: 24px 20px 40px; }
   .panels { grid-template-columns: 1fr; }
+  .roster { grid-template-columns: 1fr; }
 }
 </style>
