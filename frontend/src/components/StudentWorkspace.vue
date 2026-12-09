@@ -49,7 +49,7 @@ const cards = computed(() => {
   return [
     { title: '今日专注', value: s ? `${s.today_minutes}` : '—', unit: '分钟', caption: '仅统计已完成的专注', icon: '◷', tone: 'blue' },
     { title: '近7天累计', value: s ? `${s.week_minutes}` : '—', unit: '分钟', caption: '最近7个自然日', icon: '▦', tone: 'purple' },
-    { title: '本周专注次数', value: s ? `${s.week_sessions}` : '—', unit: '次', caption: '本周已完成的专注', icon: '◎', tone: 'mint' },
+    { title: '近7天专注次数', value: s ? `${s.week_sessions}` : '—', unit: '次', caption: '最近 7 个自然日的专注', icon: '◎', tone: 'mint' },
     { title: '平均效率自评', value: s ? (s.week_avg_rating == null ? '—' : `${s.week_avg_rating}`) : '—', unit: '/ 5', caption: '按每次专注的平均值计算', icon: '✧', tone: 'amber' },
   ]
 })
