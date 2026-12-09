@@ -249,13 +249,13 @@ def seed() -> None:
         user_specs: list[tuple[str, str, int | None, str | None]] = []
         for i in range(1, 7):
             user_specs.append((f"demo6_s{i:02d}", "student", class_ids[DEMO6],
-                               f"demo6_alias{i:02d}"))
+                               f"6人班_学生{i}"))
         for i in range(1, 5):
             user_specs.append((f"demo4_s{i:02d}", "student", class_ids[DEMO4],
-                               f"demo4_alias{i:02d}"))
-        user_specs += [(TEACHER6, "teacher", None, None),
-                       (TEACHER4, "teacher", None, None),
-                       (ADMIN, "admin", None, None)]
+                               f"4人班_学生{i}"))
+        user_specs += [(TEACHER6, "teacher", None, "6人班_班主任"),
+                       (TEACHER4, "teacher", None, "4人班_班主任"),
+                       (ADMIN, "admin", None, "管理员")]
         user_ids = {}
         for username, role, class_id, alias in user_specs:
             user_ids[username] = ensure_user(

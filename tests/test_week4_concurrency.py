@@ -299,6 +299,37 @@ class Week4ConcurrencyTest(unittest.TestCase):
                          "自定义模式应允许不设休息（rest_minutes=0）")
         api("POST", f"/api/focus/{session['session_id']}/abandon", None, token)
 
+    # ---- 6. 测试模式：10 秒完成，按计划分钟数记账 ----
+    def test_07_test_mode_completes_in_ten_seconds(self):
+        token = self.tokens[STUDENT_A]
+        status, task = api("POST", "/api/tasks",
+                           {"subject_id": 1, "title": DONE_TASK_TITLE}, token)
+        self.assertEqual(status, 201, task)
+        status, session = api("POST", "/api/focus/start",
+                              {"task_id": task["id"], "planned_minutes": 25,
+                               "rest_minutes": 5, "test_mode": True}, token)
+        self.assertEqual(status, 201, session)
+        self.assertTrue(session.get("is_test"), "测试模式标记应回传")
+
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE focus_sessions SET started_at = "
+                     "DATE_SUB(UTC_TIMESTAMP(), INTERVAL 11 SECOND) WHERE id = :sid"),
+                {"sid": session["session_id"]},
+            )
+
+        status, body = api("POST", f"/api/focus/{session['session_id']}/complete",
+                           {"rating": 5}, token)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["minutes"], 25,
+                         "测试模式按计划分钟数记账（演示 25 分钟效果）")
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM study_records WHERE focus_session_id = :s"),
+                         {"s": session["session_id"]})
+            conn.execute(text("DELETE FROM focus_sessions WHERE id = :s"),
+                         {"s": session["session_id"]})
+
     # ---- 5. 同一学生第二个活跃会话被拒 ----
     def test_05_second_active_session_is_rejected(self):
         token = self.tokens[STUDENT_A]

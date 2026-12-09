@@ -23,6 +23,8 @@ class StartFocusRequest(BaseModel):
     planned_minutes: int = Field(default=25, ge=1, le=120)
     # 0 表示「本次专注后不设休息」（自定义时长模式）；推荐模式传 5。
     rest_minutes: int = Field(default=5, ge=0, le=60)
+    # 测试模式：10 秒即可完成，用于演示与交付验收
+    test_mode: bool = False
 
 
 class CompleteFocusRequest(BaseModel):
@@ -35,7 +37,7 @@ def _own_session(db: Session, session_id: int, student_id: int):
         text("""
             SELECT f.id, f.student_id, f.task_id, f.started_at,
                    f.ended_at, f.planned_minutes, f.rest_minutes,
-                   f.status, t.subject_id
+                   f.status, f.is_test, t.subject_id
             FROM focus_sessions AS f
             JOIN tasks AS t ON t.id = f.task_id
             WHERE f.id = :session_id
@@ -113,16 +115,17 @@ def start_focus(
             text("""
                 INSERT INTO focus_sessions
                     (student_id, task_id, planned_minutes, rest_minutes,
-                     started_at, status)
+                     is_test, started_at, status)
                 VALUES
                     (:uid, :task_id, :planned_minutes, :rest_minutes,
-                     UTC_TIMESTAMP(6), 'running')
+                     :is_test, UTC_TIMESTAMP(6), 'running')
             """),
             {
                 "uid": uid,
                 "task_id": data.task_id,
                 "planned_minutes": data.planned_minutes,
                 "rest_minutes": data.rest_minutes,
+                "is_test": 1 if data.test_mode else 0,
             },
         )
         session_id = result.lastrowid
@@ -139,6 +142,7 @@ def start_focus(
             "task_id": data.task_id,
             "planned_minutes": data.planned_minutes,
             "rest_minutes": data.rest_minutes,
+            "is_test": data.test_mode,
             "status": "running",
         }
     except HTTPException:
@@ -171,7 +175,8 @@ def complete_focus(
         # Both timestamps are MySQL UTC DATETIME values; never trust client time.
         now = db.execute(text("SELECT UTC_TIMESTAMP(6)")).scalar_one()
         elapsed_seconds = (now - session["started_at"]).total_seconds()
-        required_seconds = session["planned_minutes"] * 60
+        # 测试模式 10 秒即可完成；正常模式按计划分钟数校验
+        required_seconds = 10 if session["is_test"] else session["planned_minutes"] * 60
         if elapsed_seconds < required_seconds:
             remaining = math.ceil(required_seconds - elapsed_seconds)
             raise HTTPException(
@@ -179,9 +184,13 @@ def complete_focus(
                 detail=f"Focus time not reached; {remaining} seconds remaining",
             )
         # Never count time beyond the configured focus interval as study time.
-        credited_minutes = min(
-            session["planned_minutes"], int(elapsed_seconds // 60)
-        )
+        # 测试模式用于演示，按计划分钟数记账，便于展示「25 分钟记录」效果。
+        if session["is_test"]:
+            credited_minutes = session["planned_minutes"]
+        else:
+            credited_minutes = min(
+                session["planned_minutes"], int(elapsed_seconds // 60)
+            )
         db.execute(
             text("""
                 UPDATE focus_sessions SET status = 'completed', ended_at = :ended_at
@@ -269,7 +278,7 @@ def my_sessions(
         text("""
             SELECT f.id, f.task_id, t.title AS task_title,
                    f.status, f.planned_minutes, f.rest_minutes,
-                   f.started_at, f.ended_at
+                   f.is_test, f.started_at, f.ended_at
             FROM focus_sessions AS f
             JOIN tasks AS t ON t.id = f.task_id
             WHERE f.student_id = :uid

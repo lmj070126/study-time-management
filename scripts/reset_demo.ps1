@@ -1,0 +1,105 @@
+﻿<#
+.SYNOPSIS
+  演示数据复位脚本：重跑 seed、清理测试残留与旧勋章、触发一次扫描颁奖。
+
+.DESCRIPTION
+  录屏/演示前执行，可反复运行。默认使用仓库内 .venv 与应用账号配置（backend/.env）。
+  seed 过程中会提示输入 MySQL root 密码与演示密码（建议统一输入 Maomao070126）。
+
+.EXAMPLE
+  .\scripts\reset_demo.ps1
+  .\scripts\reset_demo.ps1 -SkipSeed          # 只清残留与颁奖，不重置数据
+  .\scripts\reset_demo.ps1 -SkipScan          # 不触发扫描
+#>
+param(
+  [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
+  [string]$MysqlExe = "D:\study-time-env\MySQL\MySQL Server 8.0\bin\mysql.exe",
+  [switch]$SkipSeed,
+  [switch]$SkipScan
+)
+
+$ErrorActionPreference = "Stop"
+$python = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+$envPath = Join-Path $RepoRoot "backend\.env"
+
+if (-not (Test-Path $python)) { throw "找不到 $python，请先创建 venv 并安装依赖" }
+if (-not (Test-Path $envPath)) { throw "找不到 backend/.env，请先按 .env.example 配置" }
+
+# backend/.env 必须用 UTF-8 读取（PowerShell 默认编码会把中文读乱）
+$envText = [System.IO.File]::ReadAllText($envPath)
+$envLines = $envText -split "`r?`n"
+function Get-Setting([string]$key) {
+  $line = $envLines | Where-Object { $_ -match "^$key=" } | Select-Object -First 1
+  if (-not $line) { return "" }
+  return ($line -replace ("^" + [regex]::Escape($key) + "="), "")
+}
+$dbName = Get-Setting "DB_NAME"
+$dbUser = Get-Setting "DB_USER"
+$dbPass = Get-Setting "DB_PASSWORD"
+$scheduleToken = Get-Setting "SCHEDULE_TOKEN"
+$cloudMode = Get-Setting "CLOUD_MODE"
+
+Write-Host "=== 0/4 检查服务端口（3306/8000/9101/9102/5173）===" -ForegroundColor Cyan
+$ports = @(3306, 8000, 9101, 9102, 5173)
+$missing = @()
+foreach ($port in $ports) {
+  $ok = [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
+  if ($ok) { Write-Host "  OK   $port" } else { Write-Host "  --   $port 未监听" -ForegroundColor Yellow; $missing += $port }
+}
+if ($missing.Count -gt 0) {
+  Write-Host "提示：请先启动缺失服务（MySQL80 / uvicorn / 两个替身 / npm run dev）再复位。" -ForegroundColor Yellow
+}
+if ($cloudMode -ne "sdk") {
+  Write-Host "提示：当前 CLOUD_MODE=$cloudMode；演示/录屏请确认 backend/.env 为 CLOUD_MODE=sdk 并重启 API。" -ForegroundColor Yellow
+}
+
+if (-not $SkipSeed) {
+  Write-Host "=== 1/4 重跑种子数据（按当天回溯 4 个完整周）===" -ForegroundColor Cyan
+  Write-Host "  交互输入：MySQL root 密码 → 演示密码（两遍，建议 Maomao070126）"
+  & $python (Join-Path $RepoRoot "scripts\seed_demo.py")
+  if ($LASTEXITCODE -ne 0) { throw "seed_demo.py 执行失败" }
+} else {
+  Write-Host "=== 1/4 跳过 seed（-SkipSeed）===" -ForegroundColor DarkGray
+}
+
+Write-Host "=== 2/4 清理测试残留任务（[TEST]/[CHECK]）与旧勋章 ===" -ForegroundColor Cyan
+$sql = @"
+-- seed 只会创建 [DEMO] 开头的种子任务；其余任务都是测试/手工残留，统一清除
+DELETE r FROM study_records AS r
+JOIN focus_sessions AS f ON f.id = r.focus_session_id
+JOIN tasks AS t ON t.id = f.task_id
+WHERE t.title NOT LIKE '[DEMO]%';
+DELETE f FROM focus_sessions AS f
+JOIN tasks AS t ON t.id = f.task_id
+WHERE t.title NOT LIKE '[DEMO]%';
+DELETE FROM tasks WHERE title NOT LIKE '[DEMO]%';
+DELETE FROM user_badges;
+"@
+$env:MYSQL_PWD = $dbPass
+$sql | & $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName
+if ($LASTEXITCODE -ne 0) { throw "清理 SQL 执行失败（检查 MysqlExe 路径与 .env 账号）" }
+Write-Host "  已清理测试任务与旧勋章" -ForegroundColor Green
+
+if (-not $SkipScan) {
+  Write-Host "=== 3/4 触发一次扫描，给连续 7 天的学生颁奖 ===" -ForegroundColor Cyan
+  $env:SCHEDULE_TOKEN = $scheduleToken
+  & $python (Join-Path $RepoRoot "scripts\run_daily_scan.py") --trigger manual
+  if ($LASTEXITCODE -ne 0) { throw "扫描触发失败（检查 API 是否运行、SCHEDULE_TOKEN 是否正确）" }
+} else {
+  Write-Host "=== 3/4 跳过扫描（-SkipScan）===" -ForegroundColor DarkGray
+}
+
+Write-Host "=== 4/4 校验复位结果 ===" -ForegroundColor Cyan
+$check = @"
+SELECT
+  (SELECT COUNT(*) FROM user_badges) AS badges,
+  (SELECT COUNT(*) FROM tasks) AS tasks,
+  (SELECT COUNT(*) FROM study_records
+   WHERE DATE(DATE_ADD(started_at, INTERVAL 8 HOUR))
+       = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))) AS today_records;
+"@
+$check | & $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName
+
+Write-Host ""
+Write-Host "复位完成。预期：badges=1（6人班_学生3 连续 7 天）、tasks=4（仅 [DEMO] 种子任务）、today_records>0。" -ForegroundColor Green
+Write-Host "若前面 seed 是当天首次运行，刷新学生端页面即可看到今日/本周数据与黄色「连续学习 7 天」胶囊。" -ForegroundColor Green

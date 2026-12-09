@@ -139,7 +139,7 @@ onMounted(loadAll)
       </div>
       <div class="role-card">
         <span class="role-tag">管理员</span>
-        <strong>{{ user.username }}</strong>
+        <strong>{{ user.alias || user.username }}</strong>
       </div>
       <nav>
         <button class="nav-item active" type="button">
