@@ -44,7 +44,13 @@
 "已提示过"的判据是 `daily_reminders` 的唯一键 `(student_id, study_date, reminder_type)`，
 不依赖内存变量或前端去重。
 
-## 5. 未做的部分
+## 5. 与 API / 调度的衔接（已完成）
 
-- 规则函数尚未接入 API：勋章颁发、提醒写入属于 T2.3 与 T2.4；
-- 定时触发与幂等调度属于第 3 周 T3.1，本阶段不实现。
+- 规则函数已接入 API：勋章由 `POST /api/badges/evaluate` 与 `GET /api/badges` 使用；
+  休息提醒由 `POST /api/reminders/break-check` 与 `GET /api/reminders/today` 使用；
+- 连续 7 日勋章由云函数②判定、后端落库：定时触发器与手工触发共用
+  `/api/internal/badges/scan`，同一连续周期重复触发只颁一次（`INSERT IGNORE` 幂等）；
+- 管理员修改勋章门槛（`required_days`）后立即按新门槛补发：
+  `backend/app/admin.py` 在规则提交后调用 `scheduled.run_scan`，与定时/手工同一套判定；
+- 阈值可配置：勋章门槛默认 7 天（1–365，管理员可改），休息提醒阈值默认 180 分钟；
+- 详见 `docs/badges.md`、`docs/reminders.md`、`docs/cloud-daily-scan.md`。
