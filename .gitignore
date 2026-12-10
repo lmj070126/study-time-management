@@ -23,3 +23,6 @@ cloud/daily_scan/.deployed.json
 
 # ?????????????
 docs/img*.png
+
+# 演示视频体积大，随交付文件夹提供，不进 git（交付时直接放项目根目录）
+*.mp4
