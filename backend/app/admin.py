@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from .auth import require_role
 from .database import get_db
+from .scheduled import run_scan
 
 router = APIRouter(prefix="/api/admin", tags=["管理端"])
 
@@ -243,10 +244,33 @@ def patch_badge_rule(
 
     logger.info("管理员 %s 修改勋章规则 %s（days=%s enabled=%s）",
                 user["id"], rule_id, days, enabled)
+
+    # 修改规则后立即按新条件补发一次：符合条件的学生不必等下一个定时扫描。
+    # 扫描失败不影响规则修改本身（规则已提交），只在响应里报告补发状态。
+    scan_result: dict = {"state": "skipped"}
+    if enabled:
+        try:
+            scan_result = run_scan(db, trigger="manual")
+        except HTTPException as exc:
+            logger.warning("修改规则后补发扫描失败 rule=%s detail=%s", rule_id, exc.detail)
+            scan_result = {"state": "unavailable", "detail": exc.detail}
+        except Exception as exc:  # noqa: BLE001 - 补发失败不能影响规则修改
+            logger.warning("修改规则后补发扫描异常 rule=%s err=%s", rule_id, exc)
+            scan_result = {"state": "error", "detail": str(exc)}
+    else:
+        scan_result = {"state": "disabled"}
+
+    scan_summary = scan_result.get("summary") or {}
     return {
         "rule_id": rule_id,
         "badge_code": row["badge_code"],
         "badge_name": name,
         "required_days": int(days),
         "enabled": bool(enabled),
+        "badge_scan": {
+            "state": scan_result.get("state"),
+            "inserted": int(scan_summary.get("inserted", 0)),
+            "eligible": int(scan_summary.get("eligible", 0)),
+            "detail": scan_result.get("detail"),
+        },
     }

@@ -332,7 +332,7 @@ onMounted(refreshAnalytics)
             </div>
           </div>
         </div>
-        <div v-else class="empty">还没有勋章：连续 7 个自然日每天至少完成一次专注即可获得。</div>
+        <div v-else class="empty">还没有勋章：连续 {{ badgeProgress?.required_days ?? 7 }} 个自然日每天至少完成一次专注即可获得。</div>
       </section>
     </template>
   </section>

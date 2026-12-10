@@ -164,15 +164,18 @@ def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> t
     return inserted, skipped
 
 
-@router.post("/badges/scan")
-def scan_badges(
-    payload: ScanRequest | None = None,
-    _: None = Depends(require_schedule_token),
-    db: Session = Depends(get_db),
-):
-    """执行一次连续 7 日扫描：云端判定 → 后端落库（幂等）。"""
-    payload = payload or ScanRequest()
-    as_of = _resolve_as_of(payload.as_of)
+def run_scan(
+    db: Session,
+    trigger: str = "manual",
+    as_of_raw: str | None = None,
+    dry_run: bool = False,
+) -> dict:
+    """执行一次连续 7 日扫描：云端判定 → 后端落库（幂等）。
+
+    调度入口与「管理员修改勋章规则后的补发」都走这里，
+    保证手工/定时/改规则三种触发方式的判定与落库逻辑完全一致。
+    """
+    as_of = _resolve_as_of(as_of_raw)
 
     try:
         rule = load_rule(db)
@@ -188,17 +191,17 @@ def scan_badges(
             awarded_start_dates=awarded,
             as_of=as_of.isoformat(),
             required_days=rule["required_days"],
-            trigger=payload.trigger,
+            trigger=trigger,
         )
     except CloudUnavailable as exc:
-        logger.warning("连续扫描云函数不可用 trigger=%s reason=%s", payload.trigger, exc)
+        logger.warning("连续扫描云函数不可用 trigger=%s reason=%s", trigger, exc)
         raise HTTPException(status_code=503, detail="扫描暂不可用") from exc
 
     decisions = cloud["core"]["decisions"]
     inserted = 0
     skipped = sum(1 for item in decisions if item.get("action") == "skip_existing")
 
-    if not payload.dry_run:
+    if not dry_run:
         try:
             inserted, more_skipped = _persist(db, decisions, rule["id"], as_of)
             skipped += more_skipped
@@ -209,15 +212,15 @@ def scan_badges(
 
     logger.info(
         "连续扫描 trigger=%s scan_id=%s 学生=%d 应颁=%d 新增=%d 跳过=%d 窗口=%s",
-        payload.trigger, cloud["scan_id"], len(records),
+        trigger, cloud["scan_id"], len(records),
         cloud["summary"]["to_award"], inserted, skipped, start.isoformat(),
     )
 
     return {
         "state": "ok",
         "source": "cloud",
-        "trigger": payload.trigger,
-        "dry_run": payload.dry_run,
+        "trigger": trigger,
+        "dry_run": dry_run,
         "scan_id": cloud["scan_id"],
         "digest": cloud["digest"],
         "as_of": as_of.isoformat(),
@@ -237,3 +240,14 @@ def scan_badges(
         },
         "cloud_elapsed_ms": cloud.get("elapsed_ms"),
     }
+
+
+@router.post("/badges/scan")
+def scan_badges(
+    payload: ScanRequest | None = None,
+    _: None = Depends(require_schedule_token),
+    db: Session = Depends(get_db),
+):
+    """内部调度入口：执行一次连续 7 日扫描（定时器/手工回放共用）。"""
+    payload = payload or ScanRequest()
+    return run_scan(db, payload.trigger, payload.as_of, payload.dry_run)

@@ -107,6 +107,8 @@ DELETE f FROM focus_sessions AS f
 JOIN tasks AS t ON t.id = f.task_id
 WHERE t.title NOT LIKE '[DEMO]%';
 DELETE FROM tasks WHERE title NOT LIKE '[DEMO]%';
+-- 恢复演示用的勋章门槛（管理员测试时可能改过）
+UPDATE badge_rules SET required_days = 7, enabled = TRUE WHERE badge_code = 'streak_7d';
 DELETE FROM user_badges;
 "@
 $env:MYSQL_PWD = $dbPass
