@@ -171,6 +171,7 @@ onMounted(refresh)
             该班学生 {{ summary?.privacy?.student_count }} 人，不足 {{ threshold }} 人。
             为保护学生隐私，无法展示分钟数与个人明细。
           </p>
+          <p class="privacy-note">班级学生名单仍可查看（仅姓名与账号，不含任何学习数据）。</p>
         </div>
       </section>
 
@@ -217,28 +218,28 @@ onMounted(refresh)
             </p>
           </div>
         </section>
-
-        <section class="panel roster-panel">
-          <h3>
-            班级学生
-            <span class="tag">共 {{ roster?.count ?? 0 }} 人 · 不含学习数据</span>
-          </h3>
-          <p v-if="!roster" class="empty">正在加载名单...</p>
-          <ul v-else class="roster">
-            <li v-for="(item, index) in roster.students" :key="item.username">
-              <span class="roster-index">{{ index + 1 }}</span>
-              <span class="roster-name">{{ item.alias }}</span>
-              <span class="roster-account">{{ item.username }}</span>
-              <span class="roster-state" :class="{ off: !item.active }">
-                {{ item.active ? '在读' : '已停用' }}
-              </span>
-            </li>
-          </ul>
-          <p class="hint">
-            名单仅用于班级管理，不含分钟数或个人记录；名单与匿名榜互不关联。
-          </p>
-        </section>
       </template>
+
+      <section class="panel roster-panel">
+        <h3>
+          班级学生
+          <span class="tag">共 {{ roster?.count ?? 0 }} 人 · 不含学习数据</span>
+        </h3>
+        <p v-if="!roster" class="empty">正在加载名单...</p>
+        <ul v-else class="roster">
+          <li v-for="(item, index) in roster.students" :key="item.username">
+            <span class="roster-index">{{ index + 1 }}</span>
+            <span class="roster-name">{{ item.alias }}</span>
+            <span class="roster-account">{{ item.username }}</span>
+            <span class="roster-state" :class="{ off: !item.active }">
+              {{ item.active ? '在读' : '已停用' }}
+            </span>
+          </li>
+        </ul>
+        <p class="hint">
+          名单仅用于班级管理，不含分钟数或个人记录；名单与匿名榜互不关联。
+        </p>
+      </section>
     </main>
   </div>
 </template>
@@ -516,6 +517,7 @@ h1 { margin: 10px 0 6px; font-size: 30px; color: #1d2b50; }
 .minutes { color: #405cc7; font-weight: 700; }
 .empty { color: #8a94a8; font-size: 13px; margin: 0; }
 .hint { margin: 14px 0 0; color: #8a94a8; font-size: 12px; line-height: 1.7; }
+.privacy-note { margin: 8px 0 0; color: #8a94a8; font-size: 12px; line-height: 1.7; }
 
 @media (max-width: 980px) {
   .teacher-shell { grid-template-columns: 1fr; }

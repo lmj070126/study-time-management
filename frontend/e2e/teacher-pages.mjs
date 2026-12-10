@@ -155,6 +155,16 @@ async function run() {
     assert.equal(await page.locator('.cards .card').count(), 0, '小班不应渲染汇总卡')
     assert.equal(await page.locator('.board li').count(), 0, '小班不应渲染匿名榜')
     ok('4 人班整页静默，无任何分钟数字与榜单')
+
+    // 4 人班仍应显示班级学生名单（不含学习数据）
+    const smallRoster = page.locator('.panel.roster-panel')
+    await smallRoster.waitFor({ timeout: 15000 })
+    const smallRosterRows = await smallRoster.locator('.roster li').count()
+    assert.equal(smallRosterRows, 4, `4 人班名单应渲染 4 行，实际 ${smallRosterRows}`)
+    const smallRosterText = await smallRoster.innerText()
+    assert.match(smallRosterText, /共 4 人/)
+    assert.doesNotMatch(smallRosterText, /\d+\s*分钟/, '4 人班名单不得出现分钟数')
+    ok('4 人班仍显示班级学生名单（4 人，不含学习数据）')
     await page.screenshot({ path: path.join(ARTIFACTS, 'teacher-class4.png'), fullPage: true })
 
     await page.waitForTimeout(600)
