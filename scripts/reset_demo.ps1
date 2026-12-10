@@ -62,6 +62,40 @@ if (-not $SkipSeed) {
   Write-Host "=== 1/4 跳过 seed（-SkipSeed）===" -ForegroundColor DarkGray
 }
 
+# 1.5）跨天保护：确认 demo6_s03 的七连数据包含「今天」。
+# seed 按运行当天生成 7 天（含今天）；若跨天那次 seed 未真正执行（如 -SkipSeed 或密码输入失败），
+# 这里检测并补录一条今天的记录，避免「连续 7 天」演示时不含今天。
+Write-Host "=== 1.5/4 校验 demo6_s03 的连续学习是否包含今天 ===" -ForegroundColor Cyan
+$env:MYSQL_PWD = $dbPass
+$todayCountSql = "SELECT COUNT(*) FROM study_records AS r JOIN users AS u ON u.id = r.student_id WHERE u.username = 'demo6_s03' AND DATE(DATE_ADD(r.started_at, INTERVAL 8 HOUR)) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR));"
+$todayCount = (& $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName -N -B -e $todayCountSql | Select-Object -First 1)
+if ([string]::IsNullOrWhiteSpace($todayCount)) { $todayCount = 0 }
+$todayCount = [int]$todayCount
+if ($todayCount -gt 0) {
+  Write-Host "  今天已有 demo6_s03 记录 $todayCount 条，无需补录" -ForegroundColor Green
+} else {
+  Write-Host "  今天没有 demo6_s03 的记录，补录一条 10 分钟记录（[DEMO] seven-day streak）" -ForegroundColor Yellow
+  $fixSql = @"
+INSERT INTO focus_sessions
+  (student_id, task_id, planned_minutes, rest_minutes, started_at, ended_at, status)
+SELECT u.id, t.id, 10, 5,
+       DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE), UTC_TIMESTAMP(), 'completed'
+FROM users AS u
+JOIN tasks AS t ON t.student_id = u.id AND t.title = '[DEMO] seven-day streak'
+WHERE u.username = 'demo6_s03'
+LIMIT 1;
+INSERT INTO study_records
+  (focus_session_id, student_id, subject_id, started_at, ended_at, minutes, rating)
+SELECT f.id, f.student_id, t.subject_id, f.started_at, f.ended_at, 10, 4
+FROM focus_sessions AS f
+JOIN tasks AS t ON t.id = f.task_id
+WHERE f.id = LAST_INSERT_ID();
+"@
+  $fixSql | & $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName
+  if ($LASTEXITCODE -ne 0) { throw "补录今日连续学习记录失败" }
+  Write-Host "  已补录今天的 10 分钟记录" -ForegroundColor Green
+}
+
 Write-Host "=== 2/4 清理测试残留任务（[TEST]/[CHECK]）与旧勋章 ===" -ForegroundColor Cyan
 $sql = @"
 -- seed 只会创建 [DEMO] 开头的种子任务；其余任务都是测试/手工残留，统一清除
@@ -96,10 +130,15 @@ SELECT
   (SELECT COUNT(*) FROM tasks) AS tasks,
   (SELECT COUNT(*) FROM study_records
    WHERE DATE(DATE_ADD(started_at, INTERVAL 8 HOUR))
-       = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))) AS today_records;
+       = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))) AS today_records,
+  (SELECT COUNT(*) FROM study_records AS r
+   JOIN users AS u ON u.id = r.student_id
+   WHERE u.username = 'demo6_s03'
+     AND DATE(DATE_ADD(r.started_at, INTERVAL 8 HOUR))
+       = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))) AS s03_today;
 "@
 $check | & $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName
 
 Write-Host ""
-Write-Host "复位完成。预期：badges=1（6人班_学生3 连续 7 天）、tasks=4（仅 [DEMO] 种子任务）、today_records>0。" -ForegroundColor Green
+Write-Host "复位完成。预期：badges=1、tasks=4（仅 [DEMO] 种子任务）、today_records>0、s03_today>0（含今天才能演示连续 7 天）。" -ForegroundColor Green
 Write-Host "若前面 seed 是当天首次运行，刷新学生端页面即可看到今日/本周数据与黄色「连续学习 7 天」胶囊。" -ForegroundColor Green
