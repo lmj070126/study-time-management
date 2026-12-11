@@ -1,10 +1,14 @@
-﻿<#
+<#
 .SYNOPSIS
   演示数据复位脚本：重跑 seed、清理测试残留与旧勋章、触发一次扫描颁奖。
 
 .DESCRIPTION
   录屏/演示前执行，可反复运行。默认使用仓库内 .venv 与应用账号配置（backend/.env）。
   seed 过程中会提示输入 MySQL root 密码与演示密码（建议统一输入 Maomao070126）。
+
+  注意：本脚本是「彻底复位」——会删除所有非 [DEMO] 开头的任务及其学习记录，
+  并删除全部已获勋章、把勋章门槛改回 7 天。
+  只想补演示数据、保留正常使用数据时，请用 scripts/reset_demo_min.ps1（最小化复位）。
 
 .EXAMPLE
   .\scripts\reset_demo.ps1
