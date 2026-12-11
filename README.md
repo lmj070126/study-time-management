@@ -238,19 +238,23 @@ npm run e2e:admin     # 7 项
 
 ## 十、演示数据复位
 
-录屏/演示前需要把数据恢复到标准状态（当天 4 个完整周、连续 7 天含今天、勋章已颁）：
+演示/录屏前需要把数据恢复到标准状态（当天 4 个完整周、连续 7 天含今天、勋章已颁）。
+仓库提供两个脚本，按需要选择：
+
+| 脚本 | 用途 | 会动什么 |
+|---|---|---|
+| `scripts/reset_demo_min.ps1` | **日常演示前用（推荐）** | 重跑 seed（只重建 `[DEMO]` 任务与记录）、补今日连续学习记录、清 `demo6_s03` 旧勋章、补发勋章；**不删除**学生自己的任务/记录、**不动**其他学生勋章、勋章规则与科目 |
+| `scripts/reset_demo.ps1` | 彻底重来（谨慎） | 在最小化基础上，额外**删除所有非 `[DEMO]` 任务及其记录**、**删除全部勋章**、把勋章门槛改回 7 天 |
 
 ```powershell
+# 日常（最小化，推荐）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo_min.ps1
+
+# 彻底重来（会清除非种子数据，确认无误再用）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo.ps1
 ```
 
-脚本依次：检查服务端口 → 重跑 seed → 校验并补录「今天」的连续学习记录 →
-清理测试残留任务与旧勋章 → 触发扫描颁奖 → 打印校验结果。
-
-常用参数：`-SkipSeed`（只清残留不重置数据）、`-SkipScan`（不触发扫描）、
-`-MysqlExe`（mysql 客户端路径不同时指定）。
-
----
+两个脚本都可加 `-SkipSeed`（不重建种子数据，只补今日记录与勋章）与 `-SkipScan`（不触发扫描）。
 
 ## 十一、常见问题
 
