@@ -5,6 +5,7 @@ One completed record per session is enforced in the database and by row locking.
 """
 
 import math
+import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,12 +19,19 @@ from .database import get_db
 router = APIRouter(prefix="/api/focus", tags=["Focus sessions"])
 
 
+def _demo_mode_enabled() -> bool:
+    """Extra gate: public clients cannot enable demo mode with JSON alone."""
+    return os.getenv("FOCUS_DEMO_MODE", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 class StartFocusRequest(BaseModel):
     task_id: int = Field(gt=0)
     planned_minutes: int = Field(default=25, ge=1, le=120)
     # 0 表示「本次专注后不设休息」（自定义时长模式）；推荐模式传 5。
     rest_minutes: int = Field(default=5, ge=0, le=60)
-    # 测试模式：10 秒即可完成，用于演示与交付验收
+    # 演示模式只模拟流程，不生成学习记录；后端默认禁用。
     test_mode: bool = False
 
 
@@ -79,6 +87,8 @@ def start_focus(
     user=Depends(require_role("student")),
 ):
     uid = user["id"]
+    if data.test_mode and not _demo_mode_enabled():
+        raise HTTPException(status_code=403, detail="演示模式未启用")
     try:
         # Serialize starts for the same student across concurrent requests.
         db.execute(
@@ -164,6 +174,16 @@ def complete_focus(
     try:
         session = _own_session(db, session_id, uid)
         if session["status"] == "completed":
+            if session["is_test"]:
+                # A demo session deliberately has no study_records entry.
+                db.rollback()
+                return {
+                    "focus_session_id": session_id,
+                    "minutes": 0,
+                    "is_test": True,
+                    "status": "completed",
+                    "already_completed": True,
+                }
             previous = _record(db, session_id, uid)
             if previous is None:
                 raise HTTPException(status_code=409, detail="Completed session is missing its record")
@@ -183,14 +203,28 @@ def complete_focus(
                 status_code=409,
                 detail=f"Focus time not reached; {remaining} seconds remaining",
             )
-        # Never count time beyond the configured focus interval as study time.
-        # 测试模式用于演示，按计划分钟数记账，便于展示「25 分钟记录」效果。
+        # In demo mode, finish only the session; do not create a study record.
+        # Demo minutes must never contribute to analytics, badges, or reminders.
         if session["is_test"]:
-            credited_minutes = session["planned_minutes"]
-        else:
-            credited_minutes = min(
-                session["planned_minutes"], int(elapsed_seconds // 60)
+            db.execute(
+                text("""
+                    UPDATE focus_sessions
+                    SET status = 'completed', ended_at = :ended_at
+                    WHERE id = :session_id AND student_id = :uid AND status = 'running'
+                """),
+                {"ended_at": now, "session_id": session_id, "uid": uid},
             )
+            db.commit()
+            return {
+                "focus_session_id": session_id,
+                "minutes": 0,
+                "is_test": True,
+                "status": "completed",
+                "already_completed": False,
+            }
+
+        # Only real elapsed whole minutes can be credited for normal focus.
+        credited_minutes = min(session["planned_minutes"], int(elapsed_seconds // 60))
         db.execute(
             text("""
                 UPDATE focus_sessions SET status = 'completed', ended_at = :ended_at
@@ -226,6 +260,7 @@ def complete_focus(
             "rating": data.rating,
             "started_at": session["started_at"],
             "ended_at": now,
+            "is_test": False,
             "status": "completed",
             "already_completed": False,
         }
