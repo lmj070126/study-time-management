@@ -13,6 +13,7 @@ const taskId = ref(null)
 const plannedMinutes = ref(25)
 const focusMode = ref('recommended')
 const testMode = ref(false)
+const demoModeEnabled = import.meta.env.VITE_FOCUS_DEMO_MODE === 'true'
 const resting = ref(false)
 const restRemaining = ref(0)
 let restEndsAt = 0
@@ -179,10 +180,14 @@ async function startFocus() {
       task_id: response.data.task_id,
       planned_minutes: response.data.planned_minutes,
       status: response.data.status,
+      rest_minutes: response.data.rest_minutes,
+      is_test: response.data.is_test,
       started_at: new Date().toISOString(),
     }
     updateCountdown()
-    notice.value = '专注已开始'
+    notice.value = response.data.is_test
+      ? '10秒演示已开始；不会产生学习记录或增加学习时长。'
+      : '专注已开始'
     await refresh() // 获取 MySQL 的权威 started_at，支持页面刷新后恢复
   } catch (err) {
     reportError(err, '启动番茄钟失败')
@@ -215,12 +220,14 @@ async function completeFocus() {
       auth(),
     )
     const plannedRest = session.value?.rest_minutes ?? 0
-    const wasTest = Boolean(session.value?.is_test)
+    const wasTest = Boolean(response.data.is_test)
     session.value = null
-    notice.value = response.data.already_completed
-      ? '本次专注已保存过，未重复计时。'
-      : `完成 ${response.data.minutes} 分钟专注，记录已保存。`
-    await checkBreakReminder()
+    notice.value = wasTest
+      ? '演示结束：没有生成学习记录，也没有增加正式学习时长。'
+      : response.data.already_completed
+        ? '本次专注已保存过，未重复计时。'
+        : `完成 ${response.data.minutes} 分钟专注，记录已保存。`
+    if (!wasTest) await checkBreakReminder()
     await refresh()
     if (plannedRest > 0) startRest(wasTest ? 10 : plannedRest * 60)
   } catch (err) {
@@ -290,7 +297,7 @@ onUnmounted(() => {
           {{ remainingSeconds === 0 ? '时间到，请提交自评' : '专注进行中' }}
         </p>
         <p class="timer-note" v-else>
-          <template v-if="testMode">测试模式：10 秒即可完成。</template>
+          <template v-if="testMode && demoModeEnabled">演示模式：10 秒完成，不记录正式学习时长。</template>
           <template v-else>推荐模式：25 分钟专注 + 5 分钟休息。</template>
         </p>
       </div>
@@ -345,13 +352,13 @@ onUnmounted(() => {
           <p class="help-text">可自定义 1–120 分钟；自定义模式不设休息。</p>
         </template>
 
-        <label class="test-toggle">
+        <label v-if="demoModeEnabled || session?.is_test" class="test-toggle">
           <input
             v-model="testMode"
             type="checkbox"
-            :disabled="hasActiveSession || loading || busy"
+            :disabled="hasActiveSession || loading || busy || !demoModeEnabled"
           />
-          <span>测试模式：10 秒即可完成，用于演示与验收</span>
+          <span>10秒演示模式（不产生学习记录、不计入统计和勋章）</span>
         </label>
 
         <template v-if="hasActiveSession">
@@ -369,7 +376,7 @@ onUnmounted(() => {
               >{{ score }}</button>
             </div>
             <button type="button" class="primary" :disabled="!canComplete" @click="completeFocus">
-              {{ busy ? '正在保存...' : '完成专注并保存记录' }}
+              {{ busy ? '正在提交...' : isTestSession ? '完成演示（不记时长）' : '完成专注并保存记录' }}
             </button>
           </template>
           <p v-else class="help-text">检测到未结束的专注，可提交自评完成，或放弃本次专注。</p>
