@@ -55,6 +55,12 @@ npm install
 `backend/requirements.txt` 已包含 FastAPI、SQLAlchemy、PyMySQL、openpyxl（Excel 导出）、
 华为云 SDK（huaweicloudsdkcore / huaweicloudsdkfunctiongraph）等全部后端依赖。
 
+可选：前端演示模式环境变量（默认关闭，不配置即可；见 4.5）：
+
+```powershell
+Copy-Item frontend\.env.example frontend\.env.local
+```
+
 ---
 
 ## 四、初始化数据
@@ -67,6 +73,10 @@ mysql -h 127.0.0.1 -P 3306 -u root -p < scripts\schema.sql
 
 `schema.sql` 会创建数据库 `study_time_db` 与 9 张表（用户、班级、科目、任务、专注会话、
 学习记录、勋章规则、已颁勋章、每日提醒），并写入基础科目。
+
+> **已有旧版数据库升级**：`CREATE TABLE IF NOT EXISTS` 不会给已存在的表补字段。
+> 旧库需按 `docs/T1.5-legacy-db-upgrade.md` 检查并补齐 `tasks.recurring`、
+> `focus_sessions.is_test` 与 `chk_focus_minutes`（`rest_minutes >= 0`）；全新安装直接执行 `schema.sql` 即可。
 
 ### 4.2 创建后端应用账号
 
@@ -117,6 +127,21 @@ Copy-Item backend\.env.example backend\.env
 | `CLOUD_FUNCTION_URL` | 占比函数地址（stub 模式：`http://127.0.0.1:9101/`） |
 | `CLOUD_DAILY_SCAN_URL` | 连续扫描函数地址（stub 模式：`http://127.0.0.1:9102/`） |
 | `HW_*` | 真云配置（`CLOUD_MODE=sdk` 时必填，密钥不提交仓库） |
+| `FOCUS_DEMO_MODE` | 10 秒演示模式开关，默认 `false`；仅演示数据库可设 `true`。开启后演示会话 10 秒完成，**不写入学习记录**（不计入统计、勋章、提醒） |
+
+### 4.5 前端环境变量（可选，演示模式需要）
+
+`frontend/.env.local` 是本地文件（不提交），控制页面是否显示「10 秒演示模式」开关：
+
+```powershell
+Copy-Item frontend\.env.example frontend\.env.local
+```
+
+```dotenv
+VITE_FOCUS_DEMO_MODE=false   # 默认；演示时改为 true（须同时把 backend\.env 的 FOCUS_DEMO_MODE 设为 true）
+```
+
+不配置时默认关闭：页面只有「推荐模式 / 自定义时长」，没有演示开关。
 
 ---
 
@@ -125,7 +150,7 @@ Copy-Item backend\.env.example backend\.env
 按顺序启动，**顺序不能反**：库没起 API 会退出，API 没起前端代理 502。
 
 ```powershell
-# 1. MySQL（Windows 服务方式；便携版则手动拉起 mysqld）
+# 1. MySQL（Windows 服务方式，需管理员 PowerShell；便携版则手动拉起 mysqld）
 Start-Service MySQL80
 
 # 2. 后端 API（8000）
@@ -146,6 +171,17 @@ npm run dev
 
 > 演示/录屏请把 `backend/.env` 的 `CLOUD_MODE` 设为 `sdk`（真云）并重启 API；
 > 跑自动化测试前切回 `stub` 并重启 API（测试要覆盖云函数降级场景）。
+
+### 开启 10 秒演示模式（可选，仅演示用）
+
+演示模式默认关闭。需要演示 10 秒完成流程时：
+
+1. `backend/.env` 设 `FOCUS_DEMO_MODE=true`，重启 API；
+2. `frontend/.env.local` 设 `VITE_FOCUS_DEMO_MODE=true`，重启 Vite。
+
+开启后专注页出现「10秒演示模式」开关：无论推荐模式还是自定义时长，10 秒结束会话；
+**不生成学习记录**（不计入学习统计、勋章、180 分钟提醒）。正式环境保持 `false`；
+未开启时客户端直接传 `test_mode=true` 会被后端以 403「演示模式未启用」拒绝。
 
 ---
 
@@ -173,7 +209,7 @@ npm run dev
 |---|---|---|
 | 学生 | 学习总览 | 今日/近 7 天/专注次数/平均自评、七日趋势、学习建议（连续学习胶囊达门槛变黄） |
 | 学生 | 学习任务 | 创建一次性 / 长期任务；长期任务可反复用于专注并显示累计次数 |
-| 学生 | 专注番茄钟 | 推荐模式（25 分钟 + 5 分钟休息倒计时）/ 自定义 1–120 分钟（不休息）；测试模式 10 秒完成（演示用） |
+| 学生 | 专注番茄钟 | 推荐模式（25 分钟 + 5 分钟休息倒计时）/ 自定义 1–120 分钟（不休息）；10 秒演示模式（默认关闭，需 `FOCUS_DEMO_MODE=true` + `VITE_FOCUS_DEMO_MODE=true`，不写学习记录） |
 | 学生 | 学习分析 | 本周 vs 上周、科目占比（云端计算）、七日趋势、学习勋章（含连续进度） |
 | 学生 | 学习周报 | 本周/上周/差值、4 个完整周、下周预估（= 4 周平均）、导出 Excel |
 | 班主任 | 班级看板 | 汇总卡、科目构成、匿名时长榜、班级学生名单；4 人班静默（无分钟）但保留名单 |
@@ -188,13 +224,14 @@ npm run dev
 | 函数 | 作用 | 触发 |
 |---|---|---|
 | `study-time-subject-ratio` | 科目时长占比 | 后端 SDK 同步调用（页面显示云端结果） |
-| `study-time-daily-scan` | 连续 7 日判定 | TIMER 触发器每日 01:00（Asia/Shanghai）+ 手工/定时共用入口 |
+| `study-time-daily-scan` | 连续天数判定（门槛 1–365 可调） | TIMER 触发器每日 01:00（Asia/Shanghai）→ 回调后端扫描入口；也支持手工触发 |
 
 - **本地替身**：`cloud/*/local_stub.py`，行为由 `mode.txt` 控制（`ok` / `slow` / `error` / `badjson`），
   用于覆盖超时、降级与坏响应；
 - **真云部署**：
 
   ```powershell
+  $env:HW_AK="..."; $env:HW_SK="..."; $env:NO_PROXY="*"
   .\.venv\Scripts\python.exe cloud\subject_ratio\deploy.py --dry-run
   .\.venv\Scripts\python.exe cloud\subject_ratio\deploy.py
   .\.venv\Scripts\python.exe cloud\daily_scan\deploy.py --dry-run
@@ -202,6 +239,32 @@ npm run dev
   .\.venv\Scripts\python.exe cloud\daily_scan\verify_cloud.py --runs 3
   ```
 
+- **每日定时链路（第 3 周补修）**——两种方式任选：
+
+  1. **真云 TIMER → 函数② 回调后端**：在函数② 的环境变量里配置
+     `CALLBACK_URL`（后端公网扫描地址，如 `https://<后端>/api/internal/badges/scan`）、
+     `SCHEDULE_TOKEN`（与后端 `.env` 相同）、`CALLBACK_TIMEOUT_SECONDS`（可选，默认 25）。
+     TIMER 触发时函数② 识别为定时器事件后 POST 一次后端；未配置 `CALLBACK_URL` 时只判定不回调（`dispatch.status=skipped`）；
+  2. **本机演示（后端只在 127.0.0.1）**：公网函数连不到本机，用 Windows 计划任务代替第 1 步：
+
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts\register_daily_scan_task.ps1
+     # 注销：powershell -ExecutionPolicy Bypass -File scripts\register_daily_scan_task.ps1 -Remove
+     ```
+
+     每天 01:00 调用 `scripts\run_daily_scan.py --trigger timer`；令牌自动从 `backend\.env` 读取。
+
+- **手工触发**（与定时走同一 `/api/internal/badges/scan` 入口、同一判定）：
+
+  ```powershell
+  .\.venv\Scripts\python.exe scripts\run_daily_scan.py --trigger manual
+  .\.venv\Scripts\python.exe scripts\run_daily_scan.py --trigger timer --dry-run   # 只看判定不落库
+  ```
+
+  令牌自动读取 `backend\.env` 的 `SCHEDULE_TOKEN`（无需手动设置环境变量）。
+
+- **连续天数口径**（第 3 周补修）：今天无记录不算断签（从昨天往回数）；连续区间起点不变，
+  同一连续期只颁一条；勋章门槛 1–365 可调（管理员端修改后立即按新门槛补发）。
 - **免费额度**：两个函数与定时触发器均处在 FunctionGraph 免费额度内（调用次数、资源使用时间、
   日志流量），未开通任何付费套餐；额度测算与截图说明见 `docs/cloud-deploy.md` 第 7 节；
 - **手工触发与定时触发一致**：两者都走 `/api/internal/badges/scan`，同一函数、同一判定；
@@ -211,14 +274,26 @@ npm run dev
 
 ## 九、测试
 
-后端（需要 MySQL、API、9101 与 9102 替身都在运行，且 `CLOUD_MODE=stub`）：
+后端（需要 MySQL、API、9101 与 9102 替身都在运行，`CLOUD_MODE=stub`，`FOCUS_DEMO_MODE` 保持默认关闭）：
 
 ```powershell
 $env:DEMO_PASSWORD = "<种子密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-当前共 **144 条，全部通过**（含并发与 65 秒专注等待的慢测试，约 3–4 分钟）。
+当前共 **156 条可执行用例全部通过 + 1 条 opt-in 演示隔离用例默认跳过**（含并发与 65 秒专注等待的慢测试，约 210 秒）。
+
+- 第 3 周补修与演示模式隔离新增：`tests/test_week3_date_and_chain.py`、`tests/test_focus_demo_isolation.py` 等；
+- **10 秒演示隔离（opt-in）**：需先开启演示模式并设置环境变量：
+
+  ```powershell
+  # 1) backend/.env 设 FOCUS_DEMO_MODE=true 并重启 API
+  $env:RUN_LIVE_FOCUS_DEMO_TEST = "1"
+  .\.venv\Scripts\python.exe -m unittest tests.test_focus_demo_isolation -v
+  ```
+
+  验证：10 秒完成返回 `minutes=0, is_test=true`，本人 `study_records` 条数不变，重复提交不补写；
+- 默认关闭时，客户端直接传 `test_mode=true` 会被 403「演示模式未启用」拒绝（`test_week4_concurrency.py::test_07`）。
 
 前端页面自动化（需要 API、替身与 `npm run dev`）：
 
@@ -232,7 +307,8 @@ npm run e2e:admin     # 7 项
 ```
 
 共 **32 项页面检查**，截图输出到 `frontend/e2e/artifacts/`（已 gitignore）。
-越权矩阵（27 行 × 4 角色 = 108 次请求）见 `docs/week3-permission-matrix.md`。
+越权矩阵（27 行 × 4 角色 = 108 次请求）见 `docs/week3-permission-matrix.md`；
+测试执行记录（≥10 组输入/预期/实际结果）见 `docs/test-execution-record.md`。
 
 ---
 
@@ -264,7 +340,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo.ps1
 | 页面百分比显示「统计暂不可用」 | 云函数/替身不可用；stub 模式检查 9101 是否在跑，sdk 模式检查 AK/SK 与函数是否部署 |
 | 登录失败 | 密码是 seed 时自己输入的；忘记可重跑 `seed_demo.py` 重新设定 |
 | 4 人班看不到汇总 | 设计如此（小班保护）：人数 < 5 只显示静默提示与班级名单 |
-| 演示时今日数据为 0、勋章不对 | 跨天了：重跑 `scripts/reset_demo.ps1` |
+| 演示时今日数据为 0、勋章不对 | 跨天了：重跑 `scripts/reset_demo_min.ps1`（最小化，不动其他数据） |
+| 点击开始专注提示 403「演示模式未启用」 | 演示模式默认关闭：`backend/.env` 设 `FOCUS_DEMO_MODE=true` 并重启 API；页面还需 `frontend/.env.local` 设 `VITE_FOCUS_DEMO_MODE=true` 并重启 Vite |
+| 演示模式完成但没有学习记录 | 设计如此：演示会话不写 `study_records`，不计入统计、勋章与提醒 |
+| 旧库升级后报 503（缺列/约束） | 按 `docs/T1.5-legacy-db-upgrade.md` 补齐 `tasks.recurring`、`focus_sessions.is_test`、`chk_focus_minutes` |
+| 定时触发没有回调 / 没有颁奖 | 真云：函数② 配 `CALLBACK_URL` + `SCHEDULE_TOKEN`；本机：运行 `scripts/register_daily_scan_task.ps1` |
 | 测试失败于云端降级用例 | 测试前把 `CLOUD_MODE` 切 `stub` 并重启 API |
 
 ---
@@ -275,9 +355,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo.ps1
 backend/     FastAPI 应用（鉴权、任务、专注、统计、周报、勋章、提醒、班级、管理端、云调用）
 cloud/       FunctionGraph 函数源码、本地替身、部署与自检脚本
 frontend/    Vue 3 单页应用（按角色分组件）+ Playwright 页面自动化（e2e/）
-scripts/     建库 SQL、种子数据、演示数据复位、权限矩阵、调度触发脚本
-tests/       后端测试（真实 HTTP + 真实数据库，144 条）
-docs/        规则口径、接口契约、验收记录、演示视频脚本、AI 使用记录
+scripts/     建库 SQL、种子数据、演示数据复位、权限矩阵、调度触发与计划任务脚本
+tests/       后端测试（真实 HTTP + 真实数据库，157 条）
+docs/        规则口径、接口契约、验收记录、测试执行记录、演示视频脚本、AI 使用记录
 ```
 
 ---
@@ -296,6 +376,10 @@ docs/        规则口径、接口契约、验收记录、演示视频脚本、A
 | `docs/teacher-console.md` / `docs/admin-console.md` | 班主任端 / 管理员端说明 |
 | `docs/week4-forecast.md` / `docs/week4-export.md` | 下周预估 / 周报导出规则与实测 |
 | `docs/week4-test-cases.md` | 第 4 周验收用例（≥10 组，含并发专项） |
+| `docs/test-execution-record.md` | 测试执行记录（≥10 组输入 / 预期 / 实际结果 / 证据） |
+| `docs/T1.5-focus-demo-fix.md` | 10 秒演示模式隔离修复（默认关闭、不写学习记录） |
+| `docs/T1.5-legacy-db-upgrade.md` | 旧版数据库升级步骤（recurring / is_test / CHECK） |
+| `docs/week3-fixes.md` / `docs/week3-fixes-evidence.md` | 第 3 周补修说明与验证记录（日期边界、可改门槛、每日定时链路） |
 | `docs/ai-usage.md` | 3 条 AI 辅助使用记录（含修改前后代码） |
-| `docs/video-script.md` | 演示视频分镜脚本与录制前准备 |
+| `docs/video-script.md` | 演示视频实际拍摄记录（6 段） |
 | `docs/page-copy-review.md` | 页面文案逐条校对（原文 / 建议 / 类型） |

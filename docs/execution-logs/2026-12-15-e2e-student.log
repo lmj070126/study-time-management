@@ -1,0 +1,21 @@
+﻿
+> study-time-frontend@0.0.0 e2e:student
+> node e2e/student-pages.mjs
+
+  ok  登录成功，进入学生工作台
+  ok  导航包含「学习周报」
+  ok  专注页提供推荐模式（25 分钟 + 5 分钟休息）与自定义时长（1–120 分钟）
+  ok  周报页声明「仅本人数据」
+  ok  差值自洽：20 − 50 = -30
+  ok  差值符号正确：-30分钟
+  ok  下周预估 13 分钟 = 4 周 [0,0,0,50] 平均四舍五入
+  ok  导出 Excel 6180 字节，页面预估 13 分钟
+  ok  云端占比正常渲染
+  ok  分析页出现本周/上周对比条
+  ok  科目占比标注「云端计算」，勋章区块存在
+  ok  云函数不可用时只提示「统计暂不可用」，无替代数字
+  ok  恢复 ok 模式后占比正常返回
+  ok  浏览器控制台无 error
+
+全部通过：14 项检查
+截图：D:\Users\lenovo\deepseek-harness\coding\repos\study-time-management-main\frontend\e2e\artifacts
