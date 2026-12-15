@@ -1,0 +1,18 @@
+﻿
+> study-time-frontend@0.0.0 e2e:teacher
+> node e2e/teacher-pages.mjs
+
+  ok  班主任登录后进入班级看板
+  ok  看板显示角色与所属班级
+  ok  四张汇总卡齐全（总时长 / 次数 / 人均 / 有记录人数）
+  ok  科目构成显示分钟与占比
+  ok  匿名榜 2 行，只有「学生#四位数字」与本周分钟，无用户名
+  ok  页面没有可点击的个人明细入口，匿名榜不可下钻
+  ok  班级学生名单 6 人，不含学习数据
+  ok  切换到「上周」后区间与数据刷新
+  ok  4 人班整页静默，无任何分钟数字与榜单
+  ok  4 人班仍显示班级学生名单（4 人，不含学习数据）
+  ok  浏览器控制台无 error
+
+全部通过：11 项检查
+截图：D:\Users\lenovo\deepseek-harness\coding\repos\study-time-management-main\frontend\e2e\artifacts

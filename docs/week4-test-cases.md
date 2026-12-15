@@ -8,7 +8,10 @@
 
 所有用例都有对应的自动化脚本，可直接重跑；「输入」列写的是可复现的最小数据构造。
 
-## 一、验收用例表（22 组）
+> **实际执行结果见 `docs/test-execution-record.md`**（2026-12-15：后端 Ran 156 tests OK / skipped 1，
+> 演示隔离 opt-in 1 条 OK，三端 e2e 32 项全过；原始日志在 `docs/execution-logs/`）。
+
+## 一、验收用例表（26 组）
 
 | # | 场景 | 输入 / 操作 | 期望输出 | 自动化位置 |
 |---|---|---|---|---|
@@ -36,6 +39,10 @@
 | 22 | **两个学生同时结束专注** | 两个学生各自会话，并发调用 complete | 都 200，各写 1 条记录 | `test_week4_concurrency.py::test_04` |
 | 23 | **同一学生第二个活跃会话** | 会话进行中再次 start | 409「An active session already exists」 | `test_week4_concurrency.py::test_05` |
 | 24 | 双击结束同一会话 | 同一会话并发两次 complete | 都 200，一条记录，其中一次 `already_completed=true` | `test_focus_concurrency.py` |
+| 25 | 连续天数日期边界（第 3 周补修） | 跨月 12-29→1-4；今天无记录从昨天数；门槛 10；连续 10 天 | 边界/起点正确；同一连续期只发 1 条 | `test_week3_date_and_chain.py` |
+| 26 | 演示模式默认关闭（T1.5） | `FOCUS_DEMO_MODE=false` 时 start 带 `test_mode=true` | 403「演示模式未启用」，不创建会话 | `test_week4_concurrency.py::test_07` |
+| 27 | 10 秒演示不写记录（T1.5，opt-in） | `FOCUS_DEMO_MODE=true`，10 秒完成演示会话 | `minutes=0, is_test=true`，`study_records` 不变；重复提交不补写 | `test_focus_demo_isolation.py` |
+| 28 | 每日定时回调链路（第 3 周补修） | TIMER 事件（不带 records）且配置 `CALLBACK_URL` | 函数② 回调后端 `/api/internal/badges/scan`；未配置时 `dispatch.status=skipped` | `cloud/daily_scan/verify_cloud.py`、`docs/week3-fixes-evidence.md` |
 
 > 关于「两段专注同时结束」：同一学生在任意时刻只允许一个活跃会话（`focus.py` 的 start 用行锁 + 状态检查），
 > 因此“同一学生两段同时结束”在当前架构下不可达；第 22、23 组分别覆盖「两个学生并发结束」与
@@ -90,11 +97,16 @@ VALUES (:uid, :rid, :start, :end)
 # 前置：MySQL、API 8000、替身 9101/9102 都在运行
 $env:DEMO_PASSWORD = "<演示密码>"
 
-# 全部后端测试（含本文件新增的 5 条并发专项）
+# 全部后端测试（含本文件新增的并发专项与演示隔离）
+$env:DEMO_PASSWORD = "<演示密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
 
 # 只跑并发专项（约 75 秒，其中 65 秒是等专注计划分钟）
 .\.venv\Scripts\python.exe -m unittest tests.test_week4_concurrency -v
+
+# 演示隔离（opt-in）：先把 backend/.env 的 FOCUS_DEMO_MODE 设为 true 并重启 API
+$env:RUN_LIVE_FOCUS_DEMO_TEST = "1"
+.\.venv\Scripts\python.exe -m unittest tests.test_focus_demo_isolation -v
 ```
 
 ## 四、环境注意事项（演示前必做）
