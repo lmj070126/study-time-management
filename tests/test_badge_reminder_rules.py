@@ -63,9 +63,15 @@ class StreakTest(unittest.TestCase):
         self.assertEqual(length, 7)
         self.assertEqual(start, TODAY - timedelta(days=6))
 
-    def test_today_without_record_breaks_streak(self):
-        length, start = current_streak(days_ending_today(7).difference({TODAY}), TODAY)
-        self.assertEqual((length, start), (0, None))
+    def test_today_without_record_counts_from_yesterday(self):
+        # T3.1 日期边界：今天这个自然日还没结束，今天暂无记录不算断签，从昨天往回数
+        length, start = current_streak(days_ending_today(8).difference({TODAY}), TODAY)
+        self.assertEqual((length, start), (7, TODAY - timedelta(days=7)))
+
+    def test_yesterday_and_today_missing_breaks_streak(self):
+        # 昨天与今天都没有记录 = 断签；更早的连续不再补算
+        dates = {TODAY - timedelta(days=n) for n in (2, 3, 4, 5, 6, 7, 8)}
+        self.assertEqual(current_streak(dates, TODAY), (0, None))
 
     def test_gap_restarts_from_day_after_gap(self):
         # 今天往回第 1、2、3 天有记录，第 4 天断签，第 5、6、7 天又有记录

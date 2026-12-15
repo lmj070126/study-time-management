@@ -18,9 +18,26 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 MIN_TOKEN_LENGTH = 16
+
+
+def load_schedule_token() -> str | None:
+    """取调度令牌：环境变量优先，其次读 backend/.env（给 Windows 计划任务用）。"""
+    token = os.getenv("SCHEDULE_TOKEN")
+    if token:
+        return token.strip()
+    env_file = ROOT / "backend" / ".env"
+    if not env_file.exists():
+        return None
+    for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line.startswith("SCHEDULE_TOKEN="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return None
 
 
 def call(base: str, body: dict, token: str, timeout: float) -> tuple[int, dict]:
@@ -50,7 +67,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=30.0)
     args = parser.parse_args()
 
-    token = args.token or os.getenv("SCHEDULE_TOKEN")
+    token = args.token or load_schedule_token()
     if not token or len(token) < MIN_TOKEN_LENGTH:
         print("缺少 SCHEDULE_TOKEN（或长度不足 16），请先在后端 .env 与当前环境里配置",
               file=sys.stderr)
