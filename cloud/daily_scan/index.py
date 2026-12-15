@@ -72,14 +72,30 @@ def trigger_kind(event):
     return "manual"
 
 
-def current_streak(recorded_dates, as_of, window_days=WINDOW_DAYS):
-    """从 as_of 往回数的连续天数；今天（as_of）无记录即 0，断签后不补算。"""
+def current_streak(recorded_dates, as_of):
+    """从 as_of 往回数的连续天数（T3.1 日期边界修复）。
+
+    与后端 analytics_metrics.current_streak 同一口径：
+    - as_of 当天已有记录：从 as_of 往回数；
+    - as_of 当天还没有记录：今天还没结束不算断签，从昨天往回数
+      （每日 01:00 的定时扫描落在这个分支）；
+    - 昨天也没有记录：断签，返回 (0, None)。
+
+    关键点：**不设窗口上限**。早期版本只回溯 7 天，导致
+      1) 连续超过 7 天的人每天都被算成"新的一轮"（起点每天后移）→ 重复发勋章；
+      2) 管理员把门槛调到 7 以上时永远达不到。
+    现在回溯到真正的断签处，起点在整段连续期内保持不变。
+    """
     days = {_as_date(item) for item in recorded_dates}
-    floor = as_of - timedelta(days=window_days - 1)
+    if as_of in days:
+        cursor = as_of
+    elif (as_of - timedelta(days=1)) in days:
+        cursor = as_of - timedelta(days=1)
+    else:
+        return 0, None
     length = 0
     start = None
-    cursor = as_of
-    while cursor >= floor and cursor in days:
+    while cursor in days:
         start = cursor
         length += 1
         cursor -= timedelta(days=1)
@@ -108,13 +124,14 @@ def decide(records, awarded_start_dates, as_of, required_days):
 
 def core_payload(as_of, required_days, decisions):
     """参与 digest 的主体：不含触发源与耗时，因此两种触发可直接比对。"""
+    window_days = max(WINDOW_DAYS, int(required_days))
     return {
         "schema_version": SCHEMA_VERSION,
         "as_of": as_of.isoformat(),
         "window": {
-            "start_date": (as_of - timedelta(days=WINDOW_DAYS - 1)).isoformat(),
+            "start_date": (as_of - timedelta(days=window_days - 1)).isoformat(),
             "end_date": as_of.isoformat(),
-            "days": WINDOW_DAYS,
+            "days": window_days,
             "timezone": "UTC+08:00",
         },
         "required_days": required_days,
@@ -127,24 +144,62 @@ def digest_of(payload):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def dispatch(payload):
-    """可选：配置 CALLBACK_URL 时把扫描结果回传后端；未配置即 noop，不影响判定。"""
+def notify_backend(result, event):
+    """华为云 TIMER 定时触发时，把"该做一次真实扫描"通知给后端（T3.1 完整链路）。
+
+    为什么要回调：FunctionGraph 在公网，连不到本机 MySQL，定时事件本身也不带
+    学生数据。所以定时触发只负责"喊一声"，真正从库里取数、调用本函数做判定、
+    再把勋章写进 user_badges 的是后端 /api/internal/badges/scan。
+
+    触发条件严格限定为**定时器原始事件**（带 trigger_type=TIMER 且不带 records）。
+    后端扫描时也会调用本函数，但会带上 records，因此不会再次回调，没有递归。
+
+    需要的函数环境变量：
+        CALLBACK_URL        后端扫描地址，例如 https://<后端>/api/internal/badges/scan
+        SCHEDULE_TOKEN      与后端 .env 相同的共享令牌（写进 X-Schedule-Token）
+        CALLBACK_TIMEOUT_SECONDS  可选，默认 25
+    未配置时返回 noop，不影响判定结果。
+    """
+    if result.get("trigger") != "timer" or "records" in event:
+        return {"mode": "noop", "status": "skipped",
+                "reason": "只有不带 records 的定时器原始事件才回调后端"}
     url = os.getenv("CALLBACK_URL")
     if not url:
-        return {"mode": "noop", "target": None, "status": "skipped"}
+        return {"mode": "noop", "status": "skipped", "reason": "CALLBACK_URL 未配置"}
+
+    token = os.getenv("SCHEDULE_TOKEN") or os.getenv("CALLBACK_TOKEN")
+    timeout = float(os.getenv("CALLBACK_TIMEOUT_SECONDS", "25"))
+    payload = {"trigger": "timer", "as_of": result["core"]["as_of"]}
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Schedule-Token"] = token
     try:
         import urllib.request
 
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            url, data=body,
-            headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return {"mode": "http", "target": url, "status": "ok",
-                    "http_status": response.status}
-    except Exception as exc:  # noqa: BLE001 - 回调失败不能让扫描判定失败
-        return {"mode": "http", "target": url, "status": "failed",
-                "error": type(exc).__name__}
+            url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers, method="POST")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", "replace")
+            summary = None
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    inner = data.get("summary") or {}
+                    summary = {
+                        "scan_id": data.get("scan_id"),
+                        "inserted": inner.get("inserted"),
+                        "skipped_existing": inner.get("skipped_existing"),
+                    }
+            except ValueError:
+                summary = {"raw": raw[:200]}
+            result = {"mode": "http",
+                      "status": "ok" if response.status == 200 else "failed",
+                      "http_status": response.status,
+                      "result": summary}
+            return result
+    except Exception as exc:  # noqa: BLE001 - 回调失败不能让本次判定失败
+        return {"mode": "http", "status": "failed", "error": type(exc).__name__}
 
 
 def handler(event, context=None):  # noqa: A002 - FunctionGraph 固定签名
@@ -179,7 +234,7 @@ def handler(event, context=None):  # noqa: A002 - FunctionGraph 固定签名
                 1 for item in decisions if item["action"] == "skip_existing"),
         },
     }
-    result["dispatch"] = dispatch(result["core"])
+    result["dispatch"] = notify_backend(result, event)
     result["elapsed_ms"] = int(round((time.time() - started) * 1000))
 
     print(json.dumps({

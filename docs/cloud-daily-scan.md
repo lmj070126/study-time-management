@@ -8,13 +8,37 @@
 | 角色 | 职责 | 位置 |
 |---|---|---|
 | 云函数② `study-time-daily-scan` | 只做**判定**：给定「学生 + 有记录的本地日期」算出连续天数、是否该颁、以及幂等用的 `scan_id` / `digest` | 华为云 FunctionGraph |
-| 后端 `/api/internal/badges/scan` | **取数与落库**：按 UTC+8 自然日取窗口内记录 → 调云函数 → 按唯一键写入 | `backend/app/scheduled.py` |
-| 定时触发器 | 每天北京时间 01:00 触发云函数② | 函数② 的 TIMER 触发器 |
+| 后端 `/api/internal/badges/scan` | **取数与落库**：按 UTC+8 自然日取记录 → 调云函数 → 按唯一键写入 | `backend/app/scheduled.py` |
+| 定时触发器 | 每天北京时间 01:00 触发云函数②；函数再回调后端扫描入口 | 函数② 的 TIMER 触发器 |
 
 这样切的原因很实际：FunctionGraph 在公网，连不到本机 `127.0.0.1:3306` 的 MySQL。
 云端负责"什么时候扫、按什么规则判定"，数据库写入留在后端，两边用同一个
 `scan_id` 对齐，所以「定时触发与手工触发结果一致」是可核对的——不是靠口头保证，
 而是两者的 `digest` 完全相同。
+
+**每日定时颁奖的完整链路**（T3.1 修复）：
+
+1. 华为云 TIMER 每天 01:00 触发函数②，事件里只有时间与触发器信息、**不带学生数据**；
+2. 函数② 识别出这是定时器原始事件且配置了 `CALLBACK_URL`，就 POST 一次
+   `{"trigger": "timer", "as_of": "<业务日>"}` 到后端 `/api/internal/badges/scan`
+   （带 `X-Schedule-Token`）；
+3. 后端从 MySQL 取真实记录，调用同一个函数② 做判定（这次事件带 `records`，
+   函数不会再次回调，没有递归）；
+4. 后端按 `user_badges` 唯一键 `(student_id, badge_rule_id, streak_start_date)` 落库，
+   重复触发只保留一条。
+
+函数② 需要三个环境变量才能打通第 2 步：
+
+| 变量 | 说明 |
+|---|---|
+| `CALLBACK_URL` | 后端扫描地址，例如 `https://<后端公网地址>/api/internal/badges/scan` |
+| `SCHEDULE_TOKEN` | 与后端 `.env` 相同的共享令牌（≥16 字符） |
+| `CALLBACK_TIMEOUT_SECONDS` | 可选，默认 25 |
+
+未配置 `CALLBACK_URL` 时函数只做判定、返回 `dispatch.status=skipped`，不影响其它功能。
+本机演示时后端在 `127.0.0.1`，公网函数访问不到，可用本机计划任务代替第 1 步：
+`scripts\register_daily_scan_task.ps1` 会注册每天 01:00 调用
+`scripts\run_daily_scan.py --trigger timer` 的任务（走的是同一个后端入口）。
 
 ## 2. 接口契约
 
@@ -33,7 +57,8 @@
 ```
 
 - `student_key` 是化名（后端传学生 id 的字符串形式），云端不接触姓名与分钟数；
-- `recorded_dates` 是该学生在窗口内有记录的本地日期；
+- `recorded_dates` 是该学生**截至业务日**有记录的本地日期（T3.1 修复后传全部历史日期，
+  不再只传最近 7 天；连续超过 7 天时起点才不会每天后移）；
 - `awarded_start_dates` 是已颁发过的连续起点，命中即 `skip_existing`。
 
 响应::

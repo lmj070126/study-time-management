@@ -74,10 +74,17 @@ def _utc_bounds(start: date, end_exclusive: date) -> tuple[datetime, datetime]:
     )
 
 
-def _collect(db: Session, as_of: date, rule_id: int):
-    """取窗口内每个学生的有记录日期，以及该规则下已颁过的连续起点。"""
-    start = as_of - timedelta(days=WINDOW_DAYS - 1)
-    utc_start, utc_end = _utc_bounds(start, as_of + timedelta(days=1))
+def _collect(db: Session, as_of: date, rule_id: int, window_days: int = WINDOW_DAYS):
+    """取每个学生的「有记录日期」与已颁过的连续起点。
+
+    日期边界（T3.1 修复）：**不设 7 天下界**，把 as_of 及以前的全部记录日都给云函数。
+    早期版本只取最近 7 天，导致两种错误：
+      1) 连续超过 7 天时，云函数算出的起点每天后移一天，同一段连续被反复颁发；
+      2) 管理员把门槛改到 7 天以上（最高 365）时永远判不达标。
+    上界仍卡在 as_of 当天结束（UTC+8），保证未来的记录不会混进来。
+    """
+    start = as_of - timedelta(days=window_days - 1)
+    _, utc_end = _utc_bounds(start, as_of + timedelta(days=1))
 
     students = db.execute(
         text("""
@@ -93,13 +100,12 @@ def _collect(db: Session, as_of: date, rule_id: int):
             SELECT student_id,
                    DATE(DATE_ADD(started_at, INTERVAL 8 HOUR)) AS local_day
             FROM study_records
-            WHERE started_at >= :utc_start
-              AND started_at < :utc_end
+            WHERE started_at < :utc_end
               AND minutes > 0
             GROUP BY student_id, local_day
             ORDER BY student_id, local_day
         """),
-        {"utc_start": utc_start, "utc_end": utc_end},
+        {"utc_end": utc_end},
     ).mappings().all()
 
     days_by_student: dict[int, list[str]] = {int(sid): [] for sid in students}
@@ -179,7 +185,8 @@ def run_scan(
 
     try:
         rule = load_rule(db)
-        start, records, awarded = _collect(db, as_of, rule["id"])
+        window_days = max(WINDOW_DAYS, int(rule["required_days"]))
+        start, records, awarded = _collect(db, as_of, rule["id"], window_days)
     except HTTPException:
         raise
     except SQLAlchemyError:
@@ -227,7 +234,7 @@ def run_scan(
         "window": {
             "start_date": start.isoformat(),
             "end_date": as_of.isoformat(),
-            "days": WINDOW_DAYS,
+            "days": window_days,
             "timezone": "UTC+08:00",
         },
         "required_days": rule["required_days"],

@@ -43,13 +43,24 @@ def current_streak(
 ) -> tuple[int, date | None]:
     """从今天往回数的连续学习天数。
 
-    今天没有记录即中断，返回 (0, None) —— 断签后不补算历史最长连续。
-    第二个返回值是这段连续区间的起始日期，用于绑定勋章。
+    日期边界（T3.1 修复）：
+    - 今天已有记录：从今天往回数；
+    - 今天还没有记录：今天这个自然日还没结束，不算断签，从昨天往回数
+      （每日 01:00 的定时扫描也落在这个分支，不会因为"新的一天刚开始"而清零）；
+    - 昨天也没有记录：判定为断签，返回 (0, None)，断签后不补算历史最长连续。
+
+    连续区间的起点是这段连续的第一天：继续学习只是把区间往后延长，起点不变，
+    因此同一轮连续只会绑定一个 streak_start_date，不会被重复颁发。
     """
     dates = {_coerce_date(item) for item in recorded_dates}
     length = 0
     start: date | None = None
-    cursor = today_local
+    if today_local in dates:
+        cursor = today_local
+    elif (today_local - timedelta(days=1)) in dates:
+        cursor = today_local - timedelta(days=1)
+    else:
+        return 0, None
     while cursor in dates:
         start = cursor
         length += 1
