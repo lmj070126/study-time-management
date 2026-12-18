@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   录屏/演示前执行，可反复运行。默认使用仓库内 .venv 与应用账号配置（backend/.env）。
-  seed 过程中会提示输入 MySQL root 密码与演示密码（建议统一输入 Maomao070126）。
+  seed 过程中会提示输入 MySQL root 密码与演示密码（由操作者自行设定 10 位以上密码，不要写入交付文件）。
 
   注意：本脚本是「彻底复位」——会删除所有非 [DEMO] 开头的任务及其学习记录，
   并删除全部已获勋章、把勋章门槛改回 7 天。
@@ -59,7 +59,7 @@ if ($cloudMode -ne "sdk") {
 
 if (-not $SkipSeed) {
   Write-Host "=== 1/4 重跑种子数据（按当天回溯 4 个完整周）===" -ForegroundColor Cyan
-  Write-Host "  交互输入：MySQL root 密码 → 演示密码（两遍，建议 Maomao070126）"
+  Write-Host "  交互输入：MySQL root 密码 → 演示密码（两遍，自行设定）"
   & $python (Join-Path $RepoRoot "scripts\seed_demo.py")
   if ($LASTEXITCODE -ne 0) { throw "seed_demo.py 执行失败" }
 } else {
