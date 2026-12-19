@@ -91,3 +91,17 @@
 "昨天与今天都无记录才算断签"。
 
 真实运行结果见 `docs/week3-fixes-evidence.md`。
+
+## 四、skipped_existing 重复计数修复（2026-12-19）
+
+**现象**：一次扫描里，云端对已颁过的学生给出 `action = "skip_existing"`。
+`run_scan` 先按 decisions 数了一遍，`_persist` 又把同一批 `skip_existing` 数了一遍，
+于是 `summary.skipped_existing` 是真实值的两倍（例如只有 1 人已颁过，却显示 2）。
+
+**修复**：`_persist` 只统计 `action == "award"` 的行，返回
+`(真正插入数, 并发下被唯一键忽略数)`；云端的 `skip_existing` 只由 `run_scan` 数一次，
+再把 `ignored` 加上去。`dry_run` 时 skipped_existing = 云端判定的 skip_existing 数。
+
+**回归**：`tests/test_scheduled_scan.py::test_07_skipped_existing_is_not_double_counted`
+连续扫两次：第二次 `inserted = 0` 且 `skipped_existing == eligible`（每人只数一次），
+第三次结果相同。

@@ -242,6 +242,26 @@ class ScheduledScanTest(unittest.TestCase):
             set_stub_mode("ok")
         self.assertEqual(status, 503, body)
 
+    def test_07_skipped_existing_is_not_double_counted(self):
+        """同一批 skip_existing 只算一次：云端判定与落库不能各数一遍。"""
+        status, first = scan({"trigger": "manual"}, token=self.token)
+        self.assertEqual(status, 200, first)
+        self.assertGreaterEqual(first["summary"]["inserted"], 1, first)
+
+        status, second = scan({"trigger": "manual"}, token=self.token)
+        self.assertEqual(status, 200, second)
+        self.assertEqual(second["summary"]["inserted"], 0, second)
+        self.assertEqual(
+            second["summary"]["skipped_existing"],
+            second["summary"]["eligible"],
+            "skipped_existing 应等于已颁过的达标人数（每人只数一次）",
+        )
+        # 再跑一次结果必须稳定
+        status, third = scan({"trigger": "manual"}, token=self.token)
+        self.assertEqual(status, 200, third)
+        self.assertEqual(third["summary"]["skipped_existing"],
+                         second["summary"]["skipped_existing"])
+
 
 if __name__ == "__main__":
     unittest.main()

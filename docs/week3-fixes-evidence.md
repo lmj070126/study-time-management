@@ -5,7 +5,7 @@
 ## 1. 新增用例
 
 ```powershell
-$env:DEMO_PASSWORD = "DemoStudy2026"
+$env:DEMO_PASSWORD = "<demo 密码>"
 .\.venv\Scripts\python.exe -m unittest tests.test_week3_date_and_chain -v
 ```
 
@@ -47,6 +47,13 @@ $env:HW_REGION = "cn-north-4"; $env:NO_PROXY = "*"
 且配置了 `CALLBACK_URL` 时，POST 到后端 `/api/internal/badges/scan`（带 `X-Schedule-Token`）。
 集成用例 `test_03` 在本机实测：定时事件 → 回调 → 真实数据扫描 → 落库 1 条，重复触发仍 1 条。
 
+**2026-12-19 真云端到端取证**：在函数② 上临时加了一个每分钟的 TIMER 触发器
+（`probe-chain-1min`，与每日 `daily-scan-0100` 并存）、把本机后端经临时隧道配为
+`CALLBACK_URL`、后端以 `CLOUD_MODE=sdk` 调真云函数②。结果：12:13:05 自动写入
+`demo6_s03` 的勋章 1 条（`user_badges id=60`），随后两次触发 `应颁=0 新增=0 跳过=1`。
+原始日志、数据库行与华为云调用统计见 **`docs/week3-timer-chain-evidence.md`**。
+取证后已删除探针触发器、清空函数环境变量、关闭隧道、后端切回 stub。
+
 **本机每日自动触发**（因为本机后端在 127.0.0.1、公网函数访问不到）：
 
 ```powershell
@@ -64,23 +71,27 @@ powershell -ExecutionPolicy Bypass -File scripts\register_daily_scan_task.ps1
 （第二次结果相同，新增仍为 0）
 ```
 
+> 上面这段是 2026-12-15 的原始输出，当时 `skipped_existing` 还在重复计数（达标 1 人却显示`跳过 2`）；
+> 2026-12-19 修复后同一场景为 `跳过 1`，见 `docs/week3-fixes.md` 第四节。
+
 ## 4. 后端全量回归
 
 ```powershell
-$env:DEMO_PASSWORD = "DemoStudy2026"
+$env:DEMO_PASSWORD = "<demo 密码>"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
 
-结果：**Ran 156 tests in 208.0s — FAILED (failures=1, skipped=1)**。
-155 条通过、1 条跳过、1 条失败；唯一的失败是第 4 周用例 `test_week4_concurrency.py::test_07`
-的过期断言（见下），与本轮第 3 周改动无关。中途为跑通第 4 周留下的测试，补做了两项**本机环境**修复
-（未改代码、未提交）：
+结果（2026-12-19，同步到 main `7ff4b0a` 之后复跑）：**Ran 157 tests in 207.7s — OK (skipped=1)**。
+比 12-15 多出 1 条：`test_07_skipped_existing_is_not_double_counted`（见 `docs/week3-fixes.md` 第四节）。
+
+> 12-15 时全量里还有 1 条失败是第 4 周用例 `test_week4_concurrency.py::test_07` 的过期断言
+> （要求测试模式按计划分钟数记 25 分钟，与第 1 周 T1.5「演示模式不生成学习记录」冲突）。
+> 该断言已由远端提交 `08a5e19` 改成 `test_07_demo_mode_disabled_by_default`，
+> 本地同步 main（`7ff4b0a`）后全量转绿，本轮的补修没有动它。
+
+中途为跑通第 4 周留下的测试，补做了两项**本机环境**修复（未提交）：
 
 - 数据库升到仓库 `scripts/schema.sql` 的当前结构：`tasks.recurring`、`focus_sessions.is_test`
   两列与 `chk_focus_minutes` 约束（`rest_minutes >= 0`）；
-- `backend/.env` 补 `FOCUS_DEMO_MODE=true`（第 4 周测试需要；演示模式只做流程模拟，
-  不生成学习记录，这正是第 1 周 T1.5 的修复内容，本轮未删任何 10 秒演示模式代码）。
-
-> 已知遗留：`tests/test_week4_concurrency.py::test_07` 断言测试模式按计划分钟数记账
-> （`body["minutes"] == 25`），与第 1 周 T1.5「演示模式不生成正式学习记录（minutes=0）」冲突，
-> 属于第 4 周用例的过期断言，不在本轮改动范围，未修改。
+- `backend/.env` 的 `FOCUS_DEMO_MODE` 保持默认 `false`（第 4 周修复后测试要求默认关闭；
+  10 秒演示模式代码仍在，只是按 T1.5 设计 opt-in）。
