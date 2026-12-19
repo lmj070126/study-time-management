@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .analytics_metrics import UTC_PLUS_8, reminder_decision
@@ -20,6 +20,13 @@ router = APIRouter(prefix="/api/reminders", tags=["休息提醒"])
 
 BREAK_THRESHOLD_MINUTES = 180
 REMINDER_TYPE = "break_180"
+MYSQL_DUPLICATE_ENTRY = 1062
+
+
+def _is_duplicate_key(exc: IntegrityError) -> bool:
+    """只把"唯一键冲突"当作"已被别人写过"，其他完整性错误继续上抛。"""
+    args = getattr(getattr(exc, "orig", None), "args", ())
+    return bool(args) and args[0] == MYSQL_DUPLICATE_ENTRY
 
 
 def _today_bounds() -> tuple[datetime, datetime]:
@@ -83,27 +90,44 @@ def check_break_reminder(
         )
 
         created = False
+        insert_attempted = False
         if due:
-            result = db.execute(
-                text("""
-                    INSERT INTO daily_reminders (student_id, study_date, reminder_type)
-                    VALUES (:uid, :day, :rtype)
-                    ON DUPLICATE KEY UPDATE id = id
-                """),
-                {"uid": uid, "day": today, "rtype": REMINDER_TYPE},
-            )
-            created = result.rowcount == 1
+            insert_attempted = True
+            # 判定"本次是否真的写入了标记"不能看 rowcount：
+            # MySQL 的 INSERT ... ON DUPLICATE KEY UPDATE 在命中重复且值不变的
+            # 情况下返回 0，但 SQLAlchemy 连接默认带 CLIENT_FOUND_ROWS，
+            # 此时会返回 1（匹配行数），并发请求会被误判成"首次提示"。
+            # 改为直接捕获唯一键冲突：插入成功才叫首次提示，冲突就是对端已写。
+            try:
+                with db.begin_nested():
+                    db.execute(
+                        text("""
+                            INSERT INTO daily_reminders
+                                (student_id, study_date, reminder_type)
+                            VALUES (:uid, :day, :rtype)
+                        """),
+                        {"uid": uid, "day": today, "rtype": REMINDER_TYPE},
+                    )
+                created = True
+            except IntegrityError as exc:
+                if not _is_duplicate_key(exc):
+                    raise
+                created = False
         db.commit()
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=503, detail="休息提醒暂时不可用")
+
+    # 并发竞争失败的请求没有新建行（created=False），但插入命中唯一键说明
+    # 当天标记已被另一个并发请求写入，同样视为"已提醒"，避免返回 already=false。
+    reminded = already or created or (insert_attempted and not created)
 
     return {
         "should_remind": created,
         "minutes_today": minutes,
         "threshold_minutes": BREAK_THRESHOLD_MINUTES,
         "reminder_type": REMINDER_TYPE,
-        "already_reminded": already or created,
+        "already_reminded": reminded,
         "today": today.isoformat(),
     }
 
