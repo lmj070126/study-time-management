@@ -47,6 +47,22 @@ def build_zip() -> bytes:
     return buffer.getvalue()
 
 
+def sdk_http_config():
+    """华为云 SDK 显式超时：SDK 默认 (60s 连接, 120s 读取) 对部署/自检过长。
+
+    连接超时 HW_CONNECT_TIMEOUT（默认 5s）、读取超时 HW_READ_TIMEOUT（默认 30s），
+    避免网络异常时脚本长时间无响应；超时由 SDK 抛异常，脚本以非零码退出。
+    """
+    from huaweicloudsdkcore.http.http_config import HttpConfig
+
+    config = HttpConfig.get_default_config()
+    config.timeout = (
+        float(os.getenv("HW_CONNECT_TIMEOUT", "5")),
+        float(os.getenv("HW_READ_TIMEOUT", "30")),
+    )
+    return config
+
+
 def load_project_id(region: str) -> str:
     project_id = os.getenv("HW_PROJECT_ID")
     if project_id:
@@ -56,7 +72,8 @@ def load_project_id(region: str) -> str:
 
     credentials = BasicCredentials(os.environ["HW_AK"], os.environ["HW_SK"])
     client = IamClient.new_builder().with_credentials(credentials) \
-        .with_endpoint("https://iam.myhuaweicloud.com").build()
+        .with_endpoint("https://iam.myhuaweicloud.com") \
+        .with_http_config(sdk_http_config()).build()
     projects = client.keystone_list_projects(KeystoneListProjectsRequest(name=region)).projects
     if not projects:
         raise SystemExit(f"IAM 中找不到区域 {region} 对应的项目，请显式设置 HW_PROJECT_ID")
@@ -72,7 +89,8 @@ def make_client(region: str, project_id: str):
         os.environ["HW_AK"], os.environ["HW_SK"], project_id
     )
     return FunctionGraphClient.new_builder().with_credentials(credentials) \
-        .with_region(FunctionGraphRegion.value_of(region)).build()
+        .with_region(FunctionGraphRegion.value_of(region)) \
+        .with_http_config(sdk_http_config()).build()
 
 
 def find_function(client, name: str):
