@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import text  # noqa: E402
 
+from app.cloud_client import _timeout_seconds  # noqa: E402
 from app.database import engine  # noqa: E402
 
 from tests.test_http_helpers import api, login  # noqa: E402
@@ -239,6 +240,23 @@ class Week2RegressionTest(unittest.TestCase):
         self.assertNotIn("subjects", body)
         self.assertNotIn("total_minutes", body)
         # 响应里不应出现任何分钟数字
+        self.assertNotIn("50", json.dumps(body, ensure_ascii=False))
+
+    def test_cloud_slow_timeout_returns_degraded_message_without_numbers(self):
+        # T2.2：替身 slow 模式延迟 6s，后端 CLOUD_TIMEOUT_SECONDS=3 应先超时，
+        # 路由返回 503 与"统计暂不可用"，响应体不含 subjects/total_minutes 等数字。
+        if _timeout_seconds() >= 6:
+            self.skipTest("后端超时≥替身延迟(6s)，slow 模式不会触发超时")
+        today = today_local()
+        self.add_records([(MATH_ID, 50, today, 8)])
+        MODE_FILE.write_text("slow", encoding="utf-8")
+
+        status, body = api("GET", "/api/analytics/subject-ratio",
+                           token=self.token, timeout=10)
+        self.assertEqual(status, 503, body)
+        self.assertEqual(body.get("detail"), "统计暂不可用")
+        self.assertNotIn("subjects", body)
+        self.assertNotIn("total_minutes", body)
         self.assertNotIn("50", json.dumps(body, ensure_ascii=False))
 
     def test_teacher_cannot_read_any_week2_endpoint(self):
