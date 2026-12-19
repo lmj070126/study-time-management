@@ -16,7 +16,7 @@
 |---|---|---|
 | 源代码 | 本仓库全部目录 | 不含 `.env`、`.venv/`、`node_modules/`、数据库数据等本地运行文件 |
 | README | `README.md` | 本文件：环境、依赖、初始化数据、启动命令、演示账号 |
-| 功能演示视频 | 项目根 `学生学习时间管理与效率分析系统_功能演示.mp4` | 页面操作录屏，录制脚本见 `docs/video-script.md` |
+| 功能演示视频 | `交付内容/演示视频.mp4` | 2 分 39 秒，8 项内容（含华为云函数及定时颁奖执行证据）；拍摄记录见 `docs/video-script.md` |
 | AI 辅助使用记录 | `docs/ai-usage.md` | 3 条，含提问摘要、采纳内容、人工修改、修改前后关键代码 |
 | 需求对账 | `docs/requirements-checklist.md` | R01–R22 逐条完成情况与证据位置 |
 
@@ -381,5 +381,5 @@ docs/        规则口径、接口契约、验收记录、测试执行记录、�
 | `docs/T1.5-legacy-db-upgrade.md` | 旧版数据库升级步骤（recurring / is_test / CHECK） |
 | `docs/week3-fixes.md` / `docs/week3-fixes-evidence.md` | 第 3 周补修说明与验证记录（日期边界、可改门槛、每日定时链路） |
 | `docs/ai-usage.md` | 3 条 AI 辅助使用记录（含修改前后代码） |
-| `docs/video-script.md` | 演示视频实际拍摄记录（6 段） |
+| `docs/video-script.md` | 演示视频拍摄记录（第二轮，8 项内容，2026-12-19） |
 | `docs/page-copy-review.md` | 页面文案逐条校对（原文 / 建议 / 类型） |
