@@ -45,7 +45,7 @@ AI 给出 `INSERT INTO user_badges ... ON DUPLICATE KEY UPDATE id = id` 的写�
 
 **对应代码 / 视频**
 - 提交 `58caf92`，文件 `backend/app/scheduled.py`（`_persist`）、`tests/test_week4_concurrency.py`
-- 录屏对应：班主任端班级看板（勋章规则）或演示「手工触发扫描」片段
+- 录屏对应：管理员端修改勋章规则触发扫描（1:41 起）→ 华为云函数监控显示该次调用（2:34，01:00 定时触发与改规则触发的调用）
 
 ---
 
@@ -94,7 +94,7 @@ AI 提出服务端按学生 id 做 SHA-256 哈希取模生成编号、盐值不�
 **对应代码 / 视频**
 - 提交 `c919792`，文件 `backend/app/class_analytics.py`（`anonymized_names`）、
   `tests/test_teacher_console.py`、`docs/class-privacy.md` 第 6 节
-- 录屏对应：班主任端「班级看板 → 匿名时长榜」
+- 录屏对应：班主任端「班级看板 → 匿名时长榜」（1:35，demo_teacher6）
 
 ---
 
