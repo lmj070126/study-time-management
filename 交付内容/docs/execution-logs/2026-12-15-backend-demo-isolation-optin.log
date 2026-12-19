@@ -1,0 +1,16 @@
+python.exe : test_ten_second_demo_does_not_generate_record (tests.test_focus_demo_isolation.FocusDemoIsolationTest.test
+_ten_second_demo_does_not_generate_record) ... C:\Users\lenovo\AppData\Local\Programs\Python\Python314\Lib\tempfile.py:
+484: ResourceWarning: Implicitly cleaning up <HTTPError 409: 'Conflict'>
+所在位置 行:8 字符: 1
++ & "$root\.venv\Scripts\python.exe" -m unittest tests.test_focus_demo_ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_ten_second...09: 'Conflict'>:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 11.682s
+
+OK

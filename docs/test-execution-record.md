@@ -127,6 +127,6 @@ npm run e2e:student; npm run e2e:teacher; npm run e2e:admin
 ## 八、备注
 
 - 测试会写入测试数据（`[TEST]`/`[CHECK]` 任务、记录、勋章等）；跑完演示前请用
-  `scripts/reset_demo_min.ps1`（最小化，不动正常数据）或 `scripts/reset_demo.ps1`（彻底）复位。
+  `scripts/reset_demo_min.ps1`（最小化，不动正常数据）复位（仅独立本地演示库；旧彻底复位脚本在最终交付版已禁用）。
 - 本次执行后已复位到演示状态：4 个 `[DEMO]` 任务、`demo6_s03` 勋章 1 条、今日记录 3 条。
 - 原始日志存档：`docs/execution-logs/`（后端全量、并发专项、演示隔离 opt-in、三端 e2e）。

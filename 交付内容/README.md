@@ -21,7 +21,9 @@
 ├── backend/                   ← 后端（FastAPI）
 ├── frontend/                  ← 前端（Vue 3 + Vite）
 ├── cloud/                     ← 云函数源码（subject_ratio、daily_scan）+ 本地替身 + 部署脚本
-└── scripts/                   ← 建库、种子数据、演示数据复位
+├── scripts/                   ← 建库、种子数据、演示数据复位、调度与自检
+├── tests/                     ← 后端自动化与集成测试源码
+└── docs/                      ← 需求对账、测试日志、修复证据与录制说明
 ```
 
 **交付方式：直接交付本文件夹（不压缩）。**
@@ -35,7 +37,7 @@
 |---|---|---|
 | 操作系统 | Windows 10/11 | 开发与演示环境；Linux/macOS 可用，命令自行调整 |
 | Python | 3.14 | 后端 FastAPI 与脚本 |
-| Node.js | 20+ | 前端 Vite（开发环境为 26） |
+| Node.js | 20.19+ 或 22.12+（建议 22 LTS 及以上） | 前端 Vite；避免使用低版本 Node |
 | MySQL | 8.0.16+ | 建表用到 CHECK 约束 |
 | 浏览器 | Chrome / Edge | 页面展示 |
 | 云函数 | 可选 | 本地替身即可完整运行；真云需华为云 FunctionGraph 免费额度 |
@@ -53,8 +55,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r scripts\requirements-seed.txt
 
 # 3. 前端依赖
-cd frontend
-npm install
+Push-Location frontend
+npm ci
+Pop-Location
 ```
 
 `backend/requirements.txt` 已包含 FastAPI、SQLAlchemy、PyMySQL、openpyxl（Excel 导出）、
@@ -63,7 +66,7 @@ npm install
 可选：前端演示模式环境变量（默认关闭，不配置即可；见 4.5）：
 
 ```powershell
-Copy-Item frontend\.env.example frontend\.env.local
+if (-not (Test-Path frontend\.env.local)) { Copy-Item frontend\.env.example frontend\.env.local }
 ```
 
 ---
@@ -73,8 +76,20 @@ Copy-Item frontend\.env.example frontend\.env.local
 ### 4.1 建库建表
 
 ```powershell
-mysql -h 127.0.0.1 -P 3306 -u root -p < scripts\schema.sql
+# MySQL 服务先启动（名称以本机实际服务为准，管理员 PowerShell）
+# Get-Service *mysql*
+# Start-Service MySQL80
+# 在项目根目录进入 MySQL 客户端；输入 root 密码
+mysql -h 127.0.0.1 -P 3306 -u root -p
 ```
+
+在上面打开的 MySQL 提示符中（不是 PowerShell），执行：
+
+```sql
+SOURCE scripts/schema.sql;
+```
+
+使用 MySQL Workbench 时，也可打开同一个 SQL 文件执行。MySQL 客户端未加入 PATH 时先添加 bin 目录，或使用实际 mysql.exe 路径。
 
 `schema.sql` 会创建数据库 `study_time_db` 与 9 张表（用户、班级、科目、任务、专注会话、
 学习记录、勋章规则、已颁勋章、每日提醒），并写入基础科目。
@@ -86,15 +101,18 @@ mysql -h 127.0.0.1 -P 3306 -u root -p < scripts\schema.sql
 
 ### 4.2 创建后端应用账号
 
-`schema.sql` 不创建 MySQL 账号，需要手动建一个（密码自定，并写进 `backend/.env`）：
+`schema.sql` 不创建 MySQL 账号，需要手动建一个（密码自定，并写进 `backend/.env`）。在第 4.1 节的 MySQL 提示符中继续执行；如果账号已存在，跳过 CREATE USER 并核查权限：
 
 ```sql
 CREATE USER 'study_time_app'@'localhost' IDENTIFIED BY '<自定密码>';
-GRANT ALL PRIVILEGES ON study_time_db.* TO 'study_time_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON study_time_db.* TO 'study_time_app'@'localhost';
 FLUSH PRIVILEGES;
+EXIT;
 ```
 
 ### 4.3 灌入演示数据
+
+仅在独立、空白或专用本地演示库执行。种子脚本固定连接 127.0.0.1:3306 / study_time_db，并拒绝存在非演示账号的库；不能用来初始化正式或共享数据。回到 PowerShell 项目根目录：
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\seed_demo.py
@@ -113,13 +131,18 @@ FLUSH PRIVILEGES;
 | 勋章规则 | 连续 7 天学习，默认启用 |
 
 > 种子密码**不在任何文件里**：运行时自己设定即可（自行设置 10 位以上密码，不要写进交付文件）。
-> 种子脚本可重复执行（幂等），跨天重跑会按当天重新生成 4 个完整周与连续 7 天数据。
+> 种子脚本仅可在独立演示库重复执行，跨天重跑会按当天重新生成 4 个完整周与连续 7 天数据。
 
 ### 4.4 配置后端 `.env`
 
 ```powershell
-Copy-Item backend\.env.example backend\.env
-# 编辑 backend\.env：DB_* 填 4.2 的账号密码；JWT_SECRET / SCHEDULE_TOKEN 各填随机串；CLOUD_MODE=stub
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
+# 分别执行两次，生成不同的随机串，保存到本地 .env（不要截图或提交）
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+notepad backend\.env
+# DB_* 填 4.2 的应用账号密码；JWT_SECRET 与 SCHEDULE_TOKEN 填各自随机串。
+# 本地模式 CLOUD_MODE=stub，两个 URL 按表内地址填写；不要保留默认密钥占位符。
 ```
 
 关键变量：
@@ -133,14 +156,18 @@ Copy-Item backend\.env.example backend\.env
 | `CLOUD_FUNCTION_URL` | 占比函数地址（stub 模式：`http://127.0.0.1:9101/`） |
 | `CLOUD_DAILY_SCAN_URL` | 连续扫描函数地址（stub 模式：`http://127.0.0.1:9102/`） |
 | `FOCUS_DEMO_MODE` | 10 秒演示模式开关，默认 `false`；仅演示数据库可设 `true`。开启后演示会话 10 秒完成，**不写入学习记录**（不计入统计、勋章、提醒） |
-| `HW_*` | 真云配置（`CLOUD_MODE=sdk` 时必填，密钥不提交仓库） |
+| `CLOUD_TIMEOUT_SECONDS / CLOUD_DAILY_SCAN_TIMEOUT_SECONDS` | HTTP 替身超时，默认 3 / 5 秒 |
+| `HW_CONNECT_TIMEOUT_SECONDS / HW_READ_TIMEOUT_SECONDS` | SDK 连接 / 读取超时，默认 5 / 30 秒；修改后重启 API |
+| `HW_*` | 真云配置（`CLOUD_MODE=sdk` 时必填真实区域、项目 ID、两个 URN、AK/SK；密钥不提交仓库） |
+
+首次安装后请确认 `DB_PASSWORD`、`JWT_SECRET`、`SCHEDULE_TOKEN` 已填写，两个本地替身 URL 与端口正确。不要覆盖已有 .env；旧版本应先按迁移说明升级。
 
 ### 4.5 前端环境变量（可选，演示模式需要）
 
 `frontend/.env.local` 是本地文件（不提交），控制页面是否显示「10 秒演示模式」开关：
 
 ```powershell
-Copy-Item frontend\.env.example frontend\.env.local
+if (-not (Test-Path frontend\.env.local)) { Copy-Item frontend\.env.example frontend\.env.local }
 ```
 
 ```dotenv
@@ -153,30 +180,43 @@ VITE_FOCUS_DEMO_MODE=false   # 默认；演示时改为 true（须同时把 back
 
 ## 五、启动命令
 
-按顺序启动，**顺序不能反**：库没起 API 会退出，API 没起前端代理 502。
+请分别打开四个 PowerShell 窗口，每个窗口先进入当前项目根目录（包含 backend、frontend、cloud、scripts 的目录）。MySQL 应已经在第 4 节启动、完成建库和配置。不要把下列四组命令粘贴进同一个窗口，服务会持续在前台运行。
+
+**窗口 A：科目占比替身（stub 模式）**
 
 ```powershell
-# 1. MySQL（Windows 服务方式，需管理员 PowerShell；便携版则手动拉起 mysqld）
-Start-Service MySQL80
-
-# 2. 后端 API（8000）
-cd backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# 3. 云函数本地替身（两个函数各一个端口；stub 模式需要）
-cd ..
 .\.venv\Scripts\python.exe cloud\subject_ratio\local_stub.py --port 9101
-.\.venv\Scripts\python.exe cloud\daily_scan\local_stub.py --port 9102
+```
 
-# 4. 前端（5173）
-cd frontend
+**窗口 B：连续学习扫描替身（stub 模式）**
+
+```powershell
+.\.venv\Scripts\python.exe cloud\daily_scan\local_stub.py --port 9102
+```
+
+**窗口 C：后端 API**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+**窗口 D：前端**
+
+```powershell
+Set-Location frontend
 npm run dev
 ```
 
-打开 <http://127.0.0.1:5173/>，用第六节的演示账号登录。
+在额外 PowerShell 窗口执行健康检查：
 
-> 默认 `CLOUD_MODE=stub` 时占比/扫描走本地替身即可完整运行；
-> 配置了华为云真云（`HW_*`）后可设 `CLOUD_MODE=sdk` 并重启 API，页面占比由云端函数计算。
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/health
+Invoke-RestMethod http://127.0.0.1:8000/api/db-health
+```
+
+两项返回 status=ok、db-health 显示 database=connected 后，打开 <http://127.0.0.1:5173/>，用第六节演示账号登录。
+
+默认本地替身用于开发、自动化测试和无云凭据时的运行；需要真云演示时，填好 `HW_*` 并设置 `CLOUD_MODE=sdk` 后重启 API，可不启动 A/B。真云回调须由可访问的 HTTPS 后端接收，详见第八节；不要把本地替身冒充真云测试。
 
 ### 开启 10 秒演示模式（可选，仅演示用）
 
@@ -197,7 +237,7 @@ npm run dev
 |---|---|---|---|
 | `demo6_s01` | 6人班_学生1 | 学生 | 6 人班；4 周 100/120/80/100，下周预估 100 |
 | `demo6_s02` | 6人班_学生2 | 学生 | 6 人班；今天两段 25 分钟（科目占比演示） |
-| `demo6_s03` | 6人班_学生3 | 学生 | 6 人班；连续 7 天，已获勋章（勋章/黄色提示演示） |
+| `demo6_s03` | 6人班_学生3 | 学生 | 6 人班；连续 7 天；扫描成功后获勋章（勋章/黄色提示演示） |
 | `demo6_s04` ~ `demo6_s06` | 6人班_学生4 ~ 6 | 学生 | 6 人班 |
 | `demo4_s01` ~ `demo4_s04` | 4人班_学生1 ~ 4 | 学生 | 4 人班；可验证 4 人班学生导出本人周报 |
 | `demo_teacher6` | 6人班_班主任 | 班主任 | 6 人班（汇总 + 匿名榜 + 名单） |
@@ -277,32 +317,91 @@ npm run dev
 
 ---
 
-## 九、演示数据复位
+## 九、测试与最终验收
 
-演示/录屏前需要把数据恢复到标准状态（当天 4 个完整周、连续 7 天含今天、勋章已颁）。
-提供两个脚本，按需要选择：
+**只允许在独立、可丢弃的本地演示数据库上运行下列测试。** 测试会写入和删除测试账号的任务、学习记录、提醒、勋章，也可能临时修改全局规则。请先备份，不能连接正式库或共享库；确认正在运行的 API 与此测试进程连接的是同一个独立演示库；不要并行运行测试套件。初始化新演示库后，按第 4.3 节创建种子数据；API、两个替身与前端都保持运行。
 
-| 脚本 | 用途 | 会动什么 |
-|---|---|---|
-| `scripts/reset_demo_min.ps1` | **日常演示前用（推荐）** | 重跑 seed（只重建 `[DEMO]` 任务与记录）、补今日连续学习记录、清 `demo6_s03` 旧勋章、补发勋章；**不删除**学生自己的任务/记录、**不动**其他学生勋章、勋章规则与科目 |
-| `scripts/reset_demo.ps1` | 彻底重来（谨慎） | 在最小化基础上，额外**删除所有非 `[DEMO]` 任务及其记录**、**删除全部勋章**、把勋章门槛改回 7 天 |
+历史真实执行日志与 32 组记录见 `docs/test-execution-record.md`、`docs/execution-logs/`；新增修复证据见 `docs/week2-t2.2-t2.4-fix-notes.md`、`docs/week3-timer-chain-evidence.md`。这些是对应历史版本的记录，**不是本最终交付版本重新执行全量的证明**。本次交付整理的实际验证与待办见 `docs/T4.5-final-delivery.md`。
+
+### 9.1 后端全量（默认关闭演示）
+
+后端 `CLOUD_MODE=stub`、`FOCUS_DEMO_MODE=false`，重启 API。确保 9101、9102 两个替身运行，并在项目根目录新开 PowerShell：
 
 ```powershell
-# 日常（最小化，推荐；重置演示账号密码为输入的演示密码）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo_min.ps1
-
-# 彻底重来（会清除非种子数据，确认无误再用）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo.ps1
+# 凭据仅在当前 PowerShell 会话使用，不写入文件或命令历史
+$credential = Get-Credential -UserName 'demo_admin' -Message '输入种子演示密码（用户名保持即可）'
+$env:DEMO_PASSWORD = $credential.GetNetworkCredential().Password
+$logDir = Join-Path (Get-Location) 'docs\execution-logs'
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$ErrorActionPreference = "Continue" # unittest 的进度写到 stderr，保留原始日志
+$logFile = Join-Path $logDir "final-backend-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+& .\.venv\Scripts\python.exe -m unittest discover -s tests -t . -v 2>&1 | Tee-Object -FilePath $logFile
+if ($LASTEXITCODE -ne 0) { throw '后端全量有失败；请保留日志' }
 ```
 
-- 两个脚本都可加 `-SkipSeed`（不重建种子数据，只补今日记录与勋章）与 `-SkipScan`（不触发扫描）；
-- 脚本默认的 MySQL 客户端路径是开发机路径 `D:\study-time-env\MySQL\...\mysql.exe`，
-  若本机不同请加参数指定：`-MysqlExe "C:\你的\mysql.exe"`；
-- 需要 MySQL、API 与替身处于运行状态（脚本会检查端口并提示）。
+正常情况下 opt-in 演示隔离用例会跳过一次（下节单独运行）。其余跳过须核查原因，不能只凭 OK 判定全量通过。
+
+### 9.2 10 秒演示隔离（单独运行）
+
+仅在演示库将 `backend/.env` 的 `FOCUS_DEMO_MODE=true` 后重启 API；同一测试窗口执行：
+
+```powershell
+$env:RUN_LIVE_FOCUS_DEMO_TEST = '1'
+& .\.venv\Scripts\python.exe -m unittest tests.test_focus_demo_isolation -v 2>&1 | Tee-Object -FilePath (Join-Path $logDir "final-demo-isolation-$(Get-Date -Format yyyyMMdd-HHmmss).log")
+$demoExit = $LASTEXITCODE
+Remove-Item Env:RUN_LIVE_FOCUS_DEMO_TEST -ErrorAction SilentlyContinue
+if ($demoExit -ne 0) { throw '演示隔离测试有失败' }
+```
+
+跑完（无论通过或失败）把 `FOCUS_DEMO_MODE=false` 改回并重启 API；若开启了前端演示开关也改回、重启 Vite。应验证 10 秒演示返回 0 分钟，不增加正式学习记录；并验证默认关闭时后端拒绝演示请求。
+
+### 9.3 三端页面回归与前端构建
+
+如需要重新获得标准数据，在确认独立演示库后，按第 4.3 节重新 seed；seed 不会恢复已有勋章规则；请在管理员页核对基础科目及勋章规则，恢复为启用且门槛 7 天。测试数据清理不会自动保证全新数据库状态。后端、替身及前端保持启动，从同一测试窗口执行：
+
+```powershell
+$env:E2E_PASSWORD = $env:DEMO_PASSWORD
+$env:DEMO_PASSWORD = $null
+$credential = $null
+$env:E2E_CHANNEL = 'msedge'
+Push-Location frontend
+try {
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw '前端构建失败' }
+    foreach ($role in @('student', 'teacher', 'admin')) {
+        npm run "e2e:$role" 2>&1 | Tee-Object -FilePath (Join-Path $logDir "final-e2e-$role-$(Get-Date -Format yyyyMMdd-HHmmss).log")
+        if ($LASTEXITCODE -ne 0) { throw "页面测试失败：$role" }
+    }
+} finally {
+    Pop-Location
+    Remove-Item Env:E2E_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:E2E_CHANNEL -ErrorAction SilentlyContinue
+}
+```
+
+若本机没有 Edge，先安装 Edge 或用 Playwright 对应的浏览器通道。页面测试产物在 `frontend/e2e/artifacts/`；仅将审查过的脱敏日志作为证据同步到交付目录。完成后手工核对三个角色以及真云 SDK 调用、定时任务链路，记录实际结果。此目录独立运行时，新增日志已经在本目录 docs/execution-logs/ 中。
 
 ---
 
-## 十、常见问题
+## 十、演示数据复位
+
+演示前优先在全新的、独立本地演示数据库上运行第 4.3 节的种子脚本。已有演示数据可使用最小化复位；**真实学习数据、共用数据库禁止运行复位或回归测试**。种子脚本仅面向固定本地库 `study_time_db`，会重建演示任务记录、重置演示账号密码、恢复演示科目；存在非演示账号时直接拒绝。
+
+- `scripts/reset_demo_min.ps1`：从 PATH 查找 MySQL 客户端，也可传入实际 `-MysqlExe` 路径。仅允许固定本地演示库（127.0.0.1/localhost:3306、study_time_db）且不存在非演示用户名；执行前须确认。复位后会清理 demo6_s03 勋章并按当前规则触发补发；其他正常任务不主动删除。
+- `scripts/reset_demo.ps1`：原彻底复位可能删除所有正常任务、学习记录及勋章，最终交付**禁用旧的破坏性操作**；需要彻底重来时，请另行创建全新独立演示环境，而非清除正在使用的数据库。
+
+```powershell
+# 在项目根目录执行，仅针对独立演示库，按提示输入 RESET DEMO 确认
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo_min.ps1
+# MySQL 没有加入 PATH 时（将示例路径换为本机路径）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo_min.ps1 -MysqlExe 'C:\mysql\bin\mysql.exe'
+```
+
+最小化脚本可加 `-SkipSeed`（不重建种子）或 `-SkipScan`（不触发扫描）。需要本地 MySQL、API，并根据云模式启动替身或配置真云。旧版数据库结构迁移参见 `docs/T1.5-legacy-db-upgrade.md`。
+
+---
+
+## 十一、常见问题
 
 | 现象 | 处理 |
 |---|---|
@@ -310,8 +409,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\reset_demo.ps1
 | 页面百分比显示「统计暂不可用」 | 云函数/替身不可用：stub 模式检查 9101 是否在跑；sdk 模式检查 AK/SK 与函数部署 |
 | 登录失败 | 密码是 seed 时自己输入的；忘记可重跑 `seed_demo.py` 重新设定 |
 | 4 人班看不到汇总 | 设计如此（小班保护）：人数 < 5 只显示静默提示与班级名单 |
-| 演示时今日数据为 0、勋章不对 | 跨天了：重跑 `scripts\reset_demo_min.ps1`（最小化，不动其他数据） |
+| 演示时今日数据为 0、勋章不对 | 跨天了：重跑 `scripts\reset_demo_min.ps1`（仅独立演示库，先确认） |
 | 点击开始专注提示 403「演示模式未启用」 | 演示模式默认关闭：`backend\.env` 设 `FOCUS_DEMO_MODE=true` 并重启 API；页面还需 `frontend\.env.local` 设 `VITE_FOCUS_DEMO_MODE=true` 并重启 Vite |
 | 演示模式完成但没有学习记录 | 设计如此：演示会话不写 `study_records`，不计入统计、勋章与提醒 |
 | 旧库升级后报 503（缺列/约束） | 补齐 `tasks.recurring`、`focus_sessions.is_test`、`chk_focus_minutes`（见 4.1 说明） |
-| 定时触发没有回调 / 没有颁奖 | 真云：函数② 配 `CALLBACK_URL` + `SCHEDULE_TOKEN`；本机：运行 `scripts/register_daily_scan_task.ps1` |
+| 定时触发没有回调 / 没有颁奖 | 真云：函数② 配 `CALLBACK_URL` + `SCHEDULE_TOKEN`；本机：运行 `scripts/register_daily_scan_task.ps1`（API 须在计划触发时持续运行） |

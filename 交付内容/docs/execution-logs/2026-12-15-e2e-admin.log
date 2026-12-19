@@ -1,0 +1,14 @@
+﻿
+> study-time-frontend@0.0.0 e2e:admin
+> node e2e/admin-pages.mjs
+
+  ok  管理员登录后进入管理端
+  ok  侧边栏显示管理员角色与「基础配置」
+  ok  科目维护渲染 6 行，带启用状态
+  ok  勋章规则渲染连续天数输入框（当前 7 天）
+  ok  页面明确声明不提供代学生补记时长
+  ok  页面没有任何补记 / 代录入口
+  ok  浏览器控制台无 error
+
+全部通过：7 项检查
+截图：D:\Users\lenovo\deepseek-harness\coding\repos\study-time-management-main\frontend\e2e\artifacts

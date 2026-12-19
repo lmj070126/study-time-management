@@ -240,6 +240,14 @@ def seed() -> None:
         cur.execute("SELECT DATABASE()")
         if cur.fetchone()[0] != DB_NAME:
             raise ValueError("Wrong target database")
+        # This helper may re-enable demo subjects and replace demo task sessions.
+        # Never use it on a mixed/real-user database, even when invoked directly.
+        allowed_users = {f"demo6_s{i:02d}" for i in range(1, 7)}
+        allowed_users.update(f"demo4_s{i:02d}" for i in range(1, 5))
+        allowed_users.update((TEACHER6, TEACHER4, ADMIN))
+        cur.execute("SELECT username FROM users")
+        if any(row[0] not in allowed_users for row in cur.fetchall()):
+            raise ValueError("Refusing to seed: non-demo users exist. Use an isolated local demo database.")
         hasher = PasswordHasher()  # Argon2id hash; works with later FastAPI login.
 
         class_ids = {DEMO6: ensure_class(cur, DEMO6), DEMO4: ensure_class(cur, DEMO4)}

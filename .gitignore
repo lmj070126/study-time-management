@@ -21,8 +21,17 @@ cloud/daily_scan/.deployed.json
 # 本地密码参考，禁止提交
 账密.md
 
-# ?????????????
+# 本地文档截图
 docs/img*.png
 
-# 演示视频体积大，随交付文件夹提供，不进 git（交付时直接放项目根目录）
+# 忽略其他本地视频，保留本项目正式演示成片
 *.mp4
+!交付内容/演示视频.mp4
+
+# 自包含交付目录中的本地运行产物也不提交
+**/cloud/subject_ratio/mode.txt
+**/cloud/daily_scan/mode.txt
+**/cloud/subject_ratio/.deployed.json
+**/cloud/daily_scan/.deployed.json
+**/frontend/e2e/artifacts/
+**/frontend/dev.log

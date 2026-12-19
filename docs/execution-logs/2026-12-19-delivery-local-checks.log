@@ -1,0 +1,91 @@
+Independent local delivery checks; no MySQL, no real Huawei SDK credentials, no browser e2e.
+Source baseline 591d26b; test run inside the standalone delivery directory after packaging changes.
+test_local_day_crosses_utc_midnight (tests.test_analytics_metrics.AnalyticsMathTests.test_local_day_crosses_utc_midnight) ... ok
+test_no_records_no_task_division_by_zero (tests.test_analytics_metrics.AnalyticsMathTests.test_no_records_no_task_division_by_zero) ... ok
+test_streak_can_end_yesterday (tests.test_analytics_metrics.AnalyticsMathTests.test_streak_can_end_yesterday) ... ok
+test_weekly_rollup_and_streak (tests.test_analytics_metrics.AnalyticsMathTests.test_weekly_rollup_and_streak) ... ok
+test_break_then_restart_does_not_backfill (tests.test_badge_reminder_rules.BadgeTest.test_break_then_restart_does_not_backfill) ... ok
+test_extending_streak_does_not_award_again (tests.test_badge_reminder_rules.BadgeTest.test_extending_streak_does_not_award_again) ... ok
+test_new_streak_after_break_gets_its_own_badge (tests.test_badge_reminder_rules.BadgeTest.test_new_streak_after_break_gets_its_own_badge) ... ok
+test_seven_days_awards_once (tests.test_badge_reminder_rules.BadgeTest.test_seven_days_awards_once) ... ok
+test_six_days_not_eligible (tests.test_badge_reminder_rules.BadgeTest.test_six_days_not_eligible) ... ok
+test_aware_datetime_matches_naive (tests.test_badge_reminder_rules.LocalDayTest.test_aware_datetime_matches_naive) ... ok
+test_two_math_sessions_same_day_total_fifty (tests.test_badge_reminder_rules.LocalDayTest.test_two_math_sessions_same_day_total_fifty) ... ok
+test_utc_just_before_midnight_stays (tests.test_badge_reminder_rules.LocalDayTest.test_utc_just_before_midnight_stays) ... ok
+test_utc_late_night_maps_to_next_local_day (tests.test_badge_reminder_rules.LocalDayTest.test_utc_late_night_maps_to_next_local_day) ... ok
+test_zero_minutes_ignored (tests.test_badge_reminder_rules.LocalDayTest.test_zero_minutes_ignored) ... ok
+test_179_minutes_no_reminder (tests.test_badge_reminder_rules.ReminderTest.test_179_minutes_no_reminder) ... ok
+test_180_minutes_reminds_once (tests.test_badge_reminder_rules.ReminderTest.test_180_minutes_reminds_once) ... ok
+test_181_minutes_silent_after_reminder (tests.test_badge_reminder_rules.ReminderTest.test_181_minutes_silent_after_reminder) ... ok
+test_181_minutes_still_reminds_if_mark_missing (tests.test_badge_reminder_rules.ReminderTest.test_181_minutes_still_reminds_if_mark_missing) ... ok
+test_no_minutes_no_reminder (tests.test_badge_reminder_rules.ReminderTest.test_no_minutes_no_reminder) ... ok
+test_empty_input (tests.test_badge_reminder_rules.StreakTest.test_empty_input) ... ok
+test_gap_restarts_from_day_after_gap (tests.test_badge_reminder_rules.StreakTest.test_gap_restarts_from_day_after_gap) ... ok
+test_seven_consecutive_days (tests.test_badge_reminder_rules.StreakTest.test_seven_consecutive_days) ... ok
+test_today_without_record_counts_from_yesterday (tests.test_badge_reminder_rules.StreakTest.test_today_without_record_counts_from_yesterday) ... ok
+test_yesterday_and_today_missing_breaks_streak (tests.test_badge_reminder_rules.StreakTest.test_yesterday_and_today_missing_breaks_streak) ... ok
+test_current_week_is_never_a_complete_window (tests.test_forecast.CompleteWeekWindowsTest.test_current_week_is_never_a_complete_window) ... ok
+test_four_windows_oldest_first (tests.test_forecast.CompleteWeekWindowsTest.test_four_windows_oldest_first) ... ok
+test_windows_cross_year_boundary (tests.test_forecast.CompleteWeekWindowsTest.test_windows_cross_year_boundary) ... ok
+test_current_week_minutes_do_not_affect_forecast (tests.test_forecast.ForecastTest.test_current_week_minutes_do_not_affect_forecast) ... ok
+test_diff_vs_last_week_can_be_negative (tests.test_forecast.ForecastTest.test_diff_vs_last_week_can_be_negative) ... ok
+test_empty_records_yield_zero (tests.test_forecast.ForecastTest.test_empty_records_yield_zero) ... ok
+test_invalid_weeks_rejected (tests.test_forecast.ForecastTest.test_invalid_weeks_rejected) ... ok
+test_monday_midnight_belongs_to_its_own_week (tests.test_forecast.ForecastTest.test_monday_midnight_belongs_to_its_own_week) ... ok
+test_records_older_than_four_weeks_are_ignored (tests.test_forecast.ForecastTest.test_records_older_than_four_weeks_are_ignored) ... ok
+test_rounding_uses_half_up (tests.test_forecast.ForecastTest.test_rounding_uses_half_up) ... ok
+test_seed_100_120_80_100_forecast_is_100 (tests.test_forecast.ForecastTest.test_seed_100_120_80_100_forecast_is_100) ... ok
+test_weeks_argument_is_honoured (tests.test_forecast.ForecastTest.test_weeks_argument_is_honoured) ... ok
+test_half_rounds_up_not_to_even (tests.test_forecast.RoundHalfUpTest.test_half_rounds_up_not_to_even) ... ok
+test_cloud_and_local_agree (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_cloud_and_local_agree) ... ok
+test_cloud_empty_week (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_cloud_empty_week) ... ok
+test_empty_week_returns_empty_list_not_nan (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_empty_week_returns_empty_list_not_nan) ... ok
+test_math_sixty_english_forty (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_math_sixty_english_forty) ... ok
+test_only_math_is_one_hundred_percent (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_only_math_is_one_hundred_percent) ... ok
+test_two_math_sessions_total_fifty (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_two_math_sessions_total_fifty) ... ok
+test_zero_minutes_record_is_dropped (tests.test_subject_ratio_metrics.SubjectTotalsTest.test_zero_minutes_record_is_dropped) ... ok
+test_monday_is_first_day_of_its_own_week (tests.test_weekly_report.WeekWindowTest.test_monday_is_first_day_of_its_own_week) ... ok
+test_sunday_still_belongs_to_the_week_that_started_last_monday (tests.test_weekly_report.WeekWindowTest.test_sunday_still_belongs_to_the_week_that_started_last_monday) ... ok
+test_thursday_belongs_to_monday_started_week (tests.test_weekly_report.WeekWindowTest.test_thursday_belongs_to_monday_started_week) ... ok
+test_week_window_crosses_month_boundary (tests.test_weekly_report.WeekWindowTest.test_week_window_crosses_month_boundary) ... ok
+test_current_greater_than_previous_gives_positive_diff (tests.test_weekly_report.WeeklyReportTest.test_current_greater_than_previous_gives_positive_diff) ... ok
+test_current_smaller_than_previous_gives_negative_diff (tests.test_weekly_report.WeeklyReportTest.test_current_smaller_than_previous_gives_negative_diff) ... ok
+test_display_end_date_is_sunday_of_the_same_week (tests.test_weekly_report.WeeklyReportTest.test_display_end_date_is_sunday_of_the_same_week) ... ok
+test_empty_week_is_zero_not_null (tests.test_weekly_report.WeeklyReportTest.test_empty_week_is_zero_not_null) ... ok
+test_monday_boundary_record_counts_in_current_week (tests.test_weekly_report.WeeklyReportTest.test_monday_boundary_record_counts_in_current_week) ... ok
+test_no_previous_minutes_yields_null_ratio (tests.test_weekly_report.WeeklyReportTest.test_no_previous_minutes_yields_null_ratio) ... ok
+test_idempotent (tests.test_student_workspace_patch.TestMigration.test_idempotent) ... ok
+test_patch_preserves_role_fallback_and_login (tests.test_student_workspace_patch.TestMigration.test_patch_preserves_role_fallback_and_login) ... ok
+test_unknown_layout_aborts_without_modifying (tests.test_student_workspace_patch.TestMigration.test_unknown_layout_aborts_without_modifying) ... ok
+test_works_with_main_without_analytics_mount (tests.test_student_workspace_patch.TestMigration.test_works_with_main_without_analytics_mount) ... ok
+test_bad_json_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_bad_json_raises) ... ok
+test_blank_timeout_falls_back_to_default (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_blank_timeout_falls_back_to_default) ... ok
+test_contract_state_not_ok_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_contract_state_not_ok_raises) ... ok
+test_direct_timeout_error_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_direct_timeout_error_raises) ... ok
+test_http_500_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_http_500_raises) ... ok
+test_invalid_timeout_falls_back_to_default (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_invalid_timeout_falls_back_to_default) ... ok
+test_missing_subjects_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_missing_subjects_raises) ... ok
+test_missing_url_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_missing_url_raises) ... ok
+test_success_returns_body (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_success_returns_body) ... ok
+test_timeout_wrapped_in_urlerror_raises (tests.test_cloud_client_timeout.InvokeSubjectRatioTest.test_timeout_wrapped_in_urlerror_raises) ... ok
+test_real_html_body_is_reported_as_bad_json (tests.test_cloud_client_real_http.RealHttpCloudClientTest.test_real_html_body_is_reported_as_bad_json)
+返回 HTML：给出可读的"不是合法 JSON"。 ... ok
+test_real_http_500_is_reported_as_http_error (tests.test_cloud_client_real_http.RealHttpCloudClientTest.test_real_http_500_is_reported_as_http_error)
+真实 500：识别为 HTTP 错误，而不是"网络错误"。 ... ok
+test_real_ok_response_returns_body (tests.test_cloud_client_real_http.RealHttpCloudClientTest.test_real_ok_response_returns_body) ... ok
+test_real_slow_response_reports_timeout (tests.test_cloud_client_real_http.RealHttpCloudClientTest.test_real_slow_response_reports_timeout)
+真实慢响应：在超时附近中断，消息含"超时"与配置值。 ... ok
+
+----------------------------------------------------------------------
+Ran 72 tests in 1.033s
+
+OK
+SELF-TEST PASS
+Business date: 2026-12-19 (Asia/Shanghai)
+  Full week 2026-11-16 : 100 minutes
+  Full week 2026-11-23 : 120 minutes
+  Full week 2026-11-30 : 80 minutes
+  Full week 2026-12-07 : 100 minutes
+Forecast (four complete weeks): 100
+Mathematics two-session total: 50; streak days: 7
+E2E JavaScript syntax: OK
