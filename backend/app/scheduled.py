@@ -137,13 +137,15 @@ def _collect(db: Session, as_of: date, rule_id: int, window_days: int = WINDOW_D
 
 
 def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> tuple[int, int]:
-    """只写 action == "award" 的行；同一连续区长不了第二条。"""
+    """只写 action == "award" 的行。
+
+    返回 (真正插入数, 并发冲突被忽略数)。action == "skip_existing" 的判定是云端
+    已经给出"旧勋章"，由 run_scan 统一从 decisions 里数一次，这里**不再**计它，
+    否则同一批 skip_existing 会被「云端判定 + 落库」各数一遍、翻倍。
+    """
     inserted = 0
-    skipped = 0
+    ignored = 0
     for item in decisions:
-        if item.get("action") == "skip_existing":
-            skipped += 1
-            continue
         if item.get("action") != "award":
             continue
         result = db.execute(
@@ -166,8 +168,8 @@ def _persist(db: Session, decisions: list[dict], rule_id: int, as_of: date) -> t
         if result.rowcount == 1:
             inserted += 1
         else:
-            skipped += 1
-    return inserted, skipped
+            ignored += 1
+    return inserted, ignored
 
 
 def run_scan(
@@ -206,12 +208,13 @@ def run_scan(
 
     decisions = cloud["core"]["decisions"]
     inserted = 0
+    # 云端判定的"已颁过、跳过"只在这里数一次；_persist 只回传并发下被唯一键忽略的条数
     skipped = sum(1 for item in decisions if item.get("action") == "skip_existing")
 
     if not dry_run:
         try:
-            inserted, more_skipped = _persist(db, decisions, rule["id"], as_of)
-            skipped += more_skipped
+            inserted, ignored = _persist(db, decisions, rule["id"], as_of)
+            skipped += ignored
             db.commit()
         except SQLAlchemyError:
             db.rollback()
