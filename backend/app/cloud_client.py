@@ -15,10 +15,16 @@
 
 import json
 import os
+import socket
 import urllib.error
 import urllib.request
 
 DEFAULT_REGION = "cn-north-4"
+
+# SDK 默认超时是 (60s 连接, 120s 读取)，接口会被拖住两分钟；
+# 这两个是后端调用的兜底，可用环境变量覆盖。
+DEFAULT_SDK_CONNECT_TIMEOUT = 5.0
+DEFAULT_SDK_READ_TIMEOUT = 30.0
 
 # FunctionGraph 客户端按 (project_id, region) 缓存：BasicCredentials 会缓存
 # IAM token，复用同一个 client 可以避免每次请求都重新鉴权。
@@ -27,6 +33,26 @@ _SDK_CLIENTS: dict[tuple[str, str], object] = {}
 
 class CloudUnavailable(RuntimeError):
     """云函数不可用：超时、网络错误、非 200 或返回体不合契约。"""
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    """socket.timeout 在现代 Python 里就是 TimeoutError 的别名，统一判断。"""
+    return isinstance(exc, (socket.timeout, TimeoutError))
+
+
+def _positive_float(raw: str | None, default: float) -> float:
+    """读取数值型配置；缺失、空白、非法或非正数一律回落默认值。
+
+    直接 float(os.getenv(...)) 在配置写错时会抛 ValueError 变成 500，
+    而不是走「暂不可用」的降级分支。
+    """
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
 
 
 def _mode() -> str:
@@ -40,6 +66,7 @@ def _sdk_client(project_id: str, region: str):
         return cached
 
     from huaweicloudsdkcore.auth.credentials import BasicCredentials
+    from huaweicloudsdkcore.http.http_config import HttpConfig
     from huaweicloudsdkfunctiongraph.v2 import FunctionGraphClient
     from huaweicloudsdkfunctiongraph.v2.region.functiongraph_region import (
         FunctionGraphRegion,
@@ -50,10 +77,18 @@ def _sdk_client(project_id: str, region: str):
     if not ak or not sk:
         raise CloudUnavailable("真云调用需要配置 HW_AK / HW_SK")
 
+    # 不配 HttpConfig 时 SDK 用默认 (60, 120)，真实网络异常会把后端拖住两分钟
+    http_config = HttpConfig.get_default_config()
+    http_config.timeout = (
+        _positive_float(os.getenv("HW_CONNECT_TIMEOUT_SECONDS"), DEFAULT_SDK_CONNECT_TIMEOUT),
+        _positive_float(os.getenv("HW_READ_TIMEOUT_SECONDS"), DEFAULT_SDK_READ_TIMEOUT),
+    )
+
     client = (
         FunctionGraphClient.new_builder()
         .with_credentials(BasicCredentials(ak, sk, project_id))
         .with_region(FunctionGraphRegion.value_of(region))
+        .with_http_config(http_config)
         .build()
     )
     _SDK_CLIENTS[key] = client
@@ -92,13 +127,28 @@ def _invoke_http(url: str, payload: dict, timeout: float) -> dict:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            if response.status != 200:
-                raise CloudUnavailable(f"云函数返回 HTTP {response.status}")
-            return json.loads(response.read().decode("utf-8"))
-    except CloudUnavailable:
-        raise
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise CloudUnavailable(str(exc)) from exc
+            status = response.status
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        # HTTPError 是 URLError 的子类，必须先接住，否则非 200 会被当成网络错误。
+        raise CloudUnavailable(f"云函数返回 HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        if _is_timeout(reason) or _is_timeout(exc):
+            raise CloudUnavailable(f"云函数响应超时（{timeout:g}s）") from exc
+        raise CloudUnavailable(f"云函数网络错误：{reason}") from exc
+    except (socket.timeout, TimeoutError, OSError) as exc:
+        # 连接已建立、读响应体阶段超时时不会包成 URLError，这里是最后一道。
+        if _is_timeout(exc):
+            raise CloudUnavailable(f"云函数响应超时（{timeout:g}s）") from exc
+        raise CloudUnavailable(f"云函数网络错误：{exc}") from exc
+
+    if status != 200:
+        raise CloudUnavailable(f"云函数返回 HTTP {status}")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise CloudUnavailable("云函数返回体不是合法 JSON") from exc
 
 
 def _invoke(
@@ -121,7 +171,7 @@ def _invoke(
     url = os.getenv(url_env)
     if not url:
         raise CloudUnavailable(f"{url_env} 未配置")
-    timeout = float(os.getenv(timeout_env, str(default_timeout)))
+    timeout = _positive_float(os.getenv(timeout_env), default_timeout)
     return _invoke_http(url, payload, timeout)
 
 

@@ -62,13 +62,22 @@ def invoke_sdk(urn: str, payload: dict, region: str, project_id: str):
     函数返回体用 state 而不是 status，原因见 index.py 的说明。
     """
     from huaweicloudsdkcore.auth.credentials import BasicCredentials
+    from huaweicloudsdkcore.http.http_config import HttpConfig
     from huaweicloudsdkfunctiongraph.v2 import FunctionGraphClient, InvokeFunctionRequest
     from huaweicloudsdkfunctiongraph.v2.region.functiongraph_region import FunctionGraphRegion
 
     credentials = BasicCredentials(
         os.environ["HW_AK"], os.environ["HW_SK"], project_id)
+    # 显式超时：SDK 默认 (60s 连接, 120s 读取) 对自检脚本过长；
+    # 连接 5s、读取 30s，可用 HW_CONNECT_TIMEOUT / HW_READ_TIMEOUT 覆盖。
+    http_config = HttpConfig.get_default_config()
+    http_config.timeout = (
+        float(os.getenv("HW_CONNECT_TIMEOUT", "5")),
+        float(os.getenv("HW_READ_TIMEOUT", "30")),
+    )
     client = FunctionGraphClient.new_builder().with_credentials(credentials) \
-        .with_region(FunctionGraphRegion.value_of(region)).build()
+        .with_region(FunctionGraphRegion.value_of(region)) \
+        .with_http_config(http_config).build()
 
     response = client.invoke_function(
         InvokeFunctionRequest(function_urn=urn, body=payload))
