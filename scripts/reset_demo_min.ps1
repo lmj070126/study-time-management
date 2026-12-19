@@ -5,7 +5,8 @@
 .DESCRIPTION
   与 reset_demo.ps1（彻底复位）的区别：
   - 本脚本只动 [DEMO] 种子任务与 demo6_s03 的勋章；
-  - 学生自己创建的任务、学习记录、其他学生的勋章、勋章规则、科目都不会被删除或修改；
+  - 不主动删除非 [DEMO] 任务；种子任务关联记录会被重建，且种子脚本会恢复演示科目；
+  - 仅可操作独立本地演示库，存在非演示账号时直接拒绝。
   - 默认重跑 seed（演示账号密码会被重置为输入值；跨天时重建 4 个完整周与连续 7 天数据）。
 
   步骤：
@@ -23,31 +24,58 @@
 #>
 param(
   [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
-  [string]$MysqlExe = "D:\study-time-env\MySQL\MySQL Server 8.0\bin\mysql.exe",
+  [string]$MysqlExe = "mysql.exe",
   [switch]$SkipSeed,
   [switch]$SkipScan
 )
 
 $ErrorActionPreference = "Stop"
+# Resolve PATH or an explicitly supplied executable; never assume a teammate's machine path.
+if (Test-Path -LiteralPath $MysqlExe -PathType Leaf) {
+  $MysqlExe = (Resolve-Path -LiteralPath $MysqlExe).Path
+} else {
+  $command = Get-Command -Name $MysqlExe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $command) { throw "找不到 MySQL 客户端。请将 mysql.exe 加入 PATH，或传入 -MysqlExe 的完整路径。" }
+  $MysqlExe = $command.Source
+}
 $python = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 $envPath = Join-Path $RepoRoot "backend\.env"
 
 if (-not (Test-Path $python)) { throw "找不到 $python，请先创建 venv 并安装依赖" }
 if (-not (Test-Path $envPath)) { throw "找不到 backend/.env，请先按 .env.example 配置" }
 
-# backend/.env 必须用 UTF-8 读取（PowerShell 默认编码会把中文读乱）
-$envText = [System.IO.File]::ReadAllText($envPath)
-$envLines = $envText -split "`r?`n"
-function Get-Setting([string]$key) {
-  $line = $envLines | Where-Object { $_ -match "^$key=" } | Select-Object -First 1
-  if (-not $line) { return "" }
-  return ($line -replace ("^" + [regex]::Escape($key) + "="), "")
+# Use the same dotenv parser as the API, including quoted passwords and BOM.
+$configJson = & $python -c "import json,sys; from dotenv import dotenv_values; print(json.dumps(dict(dotenv_values(sys.argv[1],encoding='utf-8-sig'))))" $envPath
+if ($LASTEXITCODE -ne 0) { throw "无法读取本地 .env" }
+$config = $configJson | ConvertFrom-Json
+$dbName = $config.DB_NAME
+$dbUser = $config.DB_USER
+$dbPass = $config.DB_PASSWORD
+$scheduleToken = $config.SCHEDULE_TOKEN
+$cloudMode = $config.CLOUD_MODE
+
+# seed_demo.py is intentionally fixed to local 3306/study_time_db; reject all mismatches.
+if (@("127.0.0.1", "localhost") -notcontains $config.DB_HOST -or
+    "$($config.DB_PORT)" -ne "3306" -or $dbName -cne "study_time_db") {
+  throw "拒绝复位：只允许独立的本机 3306/study_time_db 演示库。"
 }
-$dbName = Get-Setting "DB_NAME"
-$dbUser = Get-Setting "DB_USER"
-$dbPass = Get-Setting "DB_PASSWORD"
-$scheduleToken = Get-Setting "SCHEDULE_TOKEN"
-$cloudMode = Get-Setting "CLOUD_MODE"
+if ([string]::IsNullOrWhiteSpace($dbUser) -or [string]::IsNullOrWhiteSpace($dbPass)) {
+  throw "未配置有效 MySQL 应用账号。"
+}
+$previousMysqlPwd = $env:MYSQL_PWD
+$previousToken = $env:SCHEDULE_TOKEN
+try {
+$env:MYSQL_PWD = $dbPass
+# Read-only preflight: only the project's 13 seed accounts may exist.
+$scopeSql = "SELECT COUNT(*) FROM users WHERE BINARY username NOT IN ('demo6_s01','demo6_s02','demo6_s03','demo6_s04','demo6_s05','demo6_s06','demo4_s01','demo4_s02','demo4_s03','demo4_s04','demo_teacher4','demo_teacher6','demo_admin');"
+$scopeCount = (& $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName -N -B -e $scopeSql | Select-Object -First 1)
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($scopeCount) -or "$scopeCount".Trim() -ne "0") {
+  throw "拒绝复位：库中存在非演示账号，或无法验证数据库范围。请创建独立演示环境。"
+}
+Write-Host "本次只用于可丢弃的本机 study_time_db。种子重跑会重建演示记录、重置演示账号密码，并可能变更演示科目；请先备份。"
+if ((Read-Host "确认是独立演示库，请输入 RESET DEMO") -cne "RESET DEMO") {
+  throw "已取消，没有执行复位写入。"
+}
 
 Write-Host "=== 0/5 检查服务端口（只提示，不阻塞）===" -ForegroundColor Cyan
 foreach ($port in @(3306, 8000, 9101, 9102, 5173)) {
@@ -74,7 +102,7 @@ Write-Host "=== 2/5 校验 demo6_s03 今天是否有记录 ===" -ForegroundColor
 $env:MYSQL_PWD = $dbPass
 $todayCountSql = "SELECT COUNT(*) FROM study_records AS r JOIN users AS u ON u.id = r.student_id WHERE u.username = 'demo6_s03' AND DATE(DATE_ADD(r.started_at, INTERVAL 8 HOUR)) = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR));"
 $todayCount = (& $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName -N -B -e $todayCountSql | Select-Object -First 1)
-if ([string]::IsNullOrWhiteSpace($todayCount)) { $todayCount = 0 }
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($todayCount)) { throw "读取现有记录失败；未继续复位。" }
 $todayCount = [int]$todayCount
 if ($todayCount -gt 0) {
   Write-Host "  今天已有 demo6_s03 记录 $todayCount 条，无需补录" -ForegroundColor Green
@@ -110,7 +138,7 @@ Write-Host "  已清理（其他学生的勋章不受影响）" -ForegroundColor
 if (-not $SkipScan) {
   Write-Host "=== 4/5 触发一次扫描补发勋章（只增不删）===" -ForegroundColor Cyan
   $env:SCHEDULE_TOKEN = $scheduleToken
-  & $python (Join-Path $RepoRoot "scripts\run_daily_scan.py") --trigger manual
+  & $python (Join-Path $RepoRoot "scripts\run_daily_scan.py") --base http://127.0.0.1:8000 --trigger manual
   if ($LASTEXITCODE -ne 0) { throw "扫描触发失败（检查 API 是否运行、SCHEDULE_TOKEN 是否正确）" }
 } else {
   Write-Host "=== 4/5 跳过扫描（-SkipScan）===" -ForegroundColor DarkGray
@@ -132,7 +160,12 @@ SELECT
   (SELECT COUNT(*) FROM tasks) AS all_tasks;
 "@
 $check | & $MysqlExe -h 127.0.0.1 -P 3306 -u $dbUser $dbName
+if ($LASTEXITCODE -ne 0) { throw "复位后校验失败" }
 
 Write-Host ""
 Write-Host "最小化复位完成。预期：s03_today>0、s03_badges=1；all_tasks 可能大于 demo_tasks（学生自己的任务保留，不会被删）。" -ForegroundColor Green
-Write-Host "注意：本脚本从不删除非 [DEMO] 任务/记录，也不动其他学生勋章与勋章规则；彻底重来请用 reset_demo.ps1。" -ForegroundColor Green
+Write-Host "注意：种子任务关联记录会重建；旧彻底复位脚本已禁用。" -ForegroundColor Green
+} finally {
+  if ($null -eq $previousMysqlPwd) { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue } else { $env:MYSQL_PWD = $previousMysqlPwd }
+  if ($null -eq $previousToken) { Remove-Item Env:SCHEDULE_TOKEN -ErrorAction SilentlyContinue } else { $env:SCHEDULE_TOKEN = $previousToken }
+}
